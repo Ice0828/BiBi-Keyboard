@@ -2,8 +2,9 @@ name: Upstream Sync & Auto Release
 
 on:
   schedule:
-    # 每周一北京时间 10:00 自动检查并合并上游更新后构建发布
-    - cron: "0 2 * * 1"
+    # 每天北京时间 10:00 检查上游是否发布了新的 Release；
+    # 只有上游出现新版本时才合并 feature 分支并构建发布（无新版本则只跑轻量检查后跳过）
+    - cron: "0 2 * * *"
   workflow_dispatch:
     inputs:
       abis:
@@ -14,6 +15,10 @@ on:
         description: "Feature branch to merge onto upstream/main"
         type: string
         default: "feat/doubao-wetype-ime-asr"
+      force_build:
+        description: "Build even if this upstream release was already released"
+        type: boolean
+        default: false
 
 concurrency:
   group: upstream-sync-auto-release
@@ -23,8 +28,71 @@ permissions:
   contents: write
 
 jobs:
+  preflight:
+    name: Check Upstream Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      upstream_release: ${{ steps.check.outputs.upstream_release }}
+    steps:
+      - name: Check for a new upstream release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.force_build || 'false' }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_REPO="BryceWG/BiBi-Keyboard"
+
+          # 上游最新正式 Release（releases/latest 只返回非 draft / 非 prerelease 的最新项）
+          LATEST_TAG=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+
+          # 若最新 Release 不是 x.y.z 形式（例如 stream-insert-debug），回退到 Release 列表中最新的语义化版本
+          if ! [[ "$LATEST_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            LATEST_TAG=$(gh api "repos/$UPSTREAM_REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null \
+              | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          fi
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "::error::Unable to determine the latest upstream release of $UPSTREAM_REPO"
+            exit 1
+          fi
+
+          BASE_VERSION="${LATEST_TAG#v}"
+          echo "Latest upstream release: $LATEST_TAG (base version $BASE_VERSION)"
+
+          # 本仓库是否已经为这个上游版本发过 -ime 构建
+          EXISTING_TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null \
+            | grep -E "^v${BASE_VERSION//./\\.}-ime\." | head -n 1 || true)
+
+          if [ "$FORCE_BUILD" = "true" ]; then
+            echo "force_build=true, proceeding regardless of existing releases"
+            SHOULD_BUILD=true
+          elif [ -n "$EXISTING_TAG" ]; then
+            echo "Already released $EXISTING_TAG for upstream $LATEST_TAG, skipping build"
+            SHOULD_BUILD=false
+          else
+            echo "No release yet for upstream $LATEST_TAG, will build"
+            SHOULD_BUILD=true
+          fi
+
+          echo "upstream_release=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          echo "should_build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          if [ "${{ steps.check.outputs.should_build }}" = "true" ]; then
+            echo "Upstream ${{ steps.check.outputs.upstream_release }} has no IME build yet - building."
+          else
+            echo "Upstream ${{ steps.check.outputs.upstream_release }} already has an IME build - nothing to do."
+          fi
+
   build-and-release:
     name: Merge Upstream & Release
+    needs: preflight
+    if: needs.preflight.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -99,15 +167,22 @@ jobs:
 
       - name: Determine Version Metadata
         id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           UPSTREAM_HASH=$(git rev-parse --short upstream/main)
           if [ -z "$VERSION_NAME" ]; then
             VERSION_NAME="0.0.0"
           fi
+          # 同一上游版本若需重新构建（force_build），版本序号在此基础上递增
+          MAX_SEQ=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null \
+            | sed -nE "s/^v${VERSION_NAME//./\\.}-ime\.([0-9]+)$/\1/p" | sort -n | tail -n 1 || true)
+          NEXT_SEQ=$(( ${MAX_SEQ:-0} + 1 ))
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "upstream_hash=$UPSTREAM_HASH" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION_NAME}-ime.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION_NAME}-ime.${NEXT_SEQ}" >> "$GITHUB_OUTPUT"
 
       - name: Build Signed Release APKs
         env:
