@@ -121,7 +121,9 @@ internal class WeTypeStreamAsrEngine(
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    pendingReply.getAndSet(null)?.complete(bytes.toByteArray())
+                    val raw = bytes.toByteArray()
+                    if (WeTypeRpcClient.isServerPushFrame(raw)) return
+                    pendingReply.getAndSet(null)?.complete(raw)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -169,6 +171,7 @@ internal class WeTypeStreamAsrEngine(
 
         val latestTextRef = AtomicReference("")
         val polishedTextRef = AtomicReference("")
+        val endFlagReceived = AtomicBoolean(false)
         var rpcCalls = 0
 
         try {
@@ -197,18 +200,20 @@ internal class WeTypeStreamAsrEngine(
             var seq = 0
             var totalBytes = 0
 
-            fun handleVoiceReply(raw: String, finalText: String) {
-                val trimmedRaw = raw.trim()
-                val trimmedFinal = finalText.trim()
-                if (trimmedRaw.isNotEmpty() && trimmedRaw != latestTextRef.get()) {
+            fun handleVoiceReply(reply: WeTypeVoiceReply) {
+                val trimmedRaw = reply.rawText.trim()
+                val trimmedFinal = reply.finalText.trim()
+                if (trimmedFinal.isNotEmpty()) {
+                    polishedTextRef.set(trimmedFinal)
+                    latestTextRef.set(trimmedFinal)
+                } else if (trimmedRaw.isNotEmpty() && trimmedRaw != latestTextRef.get()) {
                     latestTextRef.set(trimmedRaw)
                     if (running.get() && !cancelled.get()) {
                         listener.onPartial(trimmedRaw)
                     }
                 }
-                if (trimmedFinal.isNotEmpty()) {
-                    polishedTextRef.set(trimmedFinal)
-                    latestTextRef.set(trimmedFinal)
+                if (reply.endFlag) {
+                    endFlagReceived.set(true)
                 }
             }
 
@@ -242,14 +247,14 @@ internal class WeTypeStreamAsrEngine(
                     framed = bytes
                 }
                 rpcCalls++
-                val (raw, finalText) = rpcClient.voice(
+                val reply = rpcClient.voice(
                     voiceId = voiceId,
                     opus = framed,
                     seq = number,
                     total = totalBytes,
                     end = end
                 )
-                handleVoiceReply(raw, finalText)
+                handleVoiceReply(reply)
             }
 
             suspend fun feedPcm(pcm: ByteArray) {
@@ -263,14 +268,14 @@ internal class WeTypeStreamAsrEngine(
                     val framed = buildOpusBatchFrame(seq, batch)
                     totalBytes += framed.size
                     rpcCalls++
-                    val (raw, finalText) = rpcClient.voice(
+                    val reply = rpcClient.voice(
                         voiceId = voiceId,
                         opus = framed,
                         seq = seq,
                         total = totalBytes,
                         end = false
                     )
-                    handleVoiceReply(raw, finalText)
+                    handleVoiceReply(reply)
                 }
             }
 
@@ -290,7 +295,12 @@ internal class WeTypeStreamAsrEngine(
                 if (packets.isNotEmpty() || seq > 0) {
                     sendVoiceBatch(end = true, poll = false)
                     val deadline = System.currentTimeMillis() + FINISH_GRACE_MS
-                    while (polishedTextRef.get().isEmpty() && !cancelled.get() && !wsClosed.get()) {
+                    while (
+                        !endFlagReceived.get() &&
+                        polishedTextRef.get().isEmpty() &&
+                        !cancelled.get() &&
+                        !wsClosed.get()
+                    ) {
                         val remaining = deadline - System.currentTimeMillis()
                         if (remaining <= 0L) break
                         delay(minOf(POLL_INTERVAL_MS, remaining))
@@ -346,7 +356,7 @@ internal class WeTypeStreamAsrEngine(
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val ROUNDTRIP_TIMEOUT_MS = 15_000L
         private const val FINISH_GRACE_MS = 5_000L
-        private const val POLL_INTERVAL_MS = 30L
+        private const val POLL_INTERVAL_MS = 100L // matches official Phase-B polling cadence (ImeVoiceAssistantRsp.interval_ms)
         private val OPUS_RAW_V1_HEADER = "#!OPUS_RAW_V1".toByteArray(Charsets.US_ASCII) + byteArrayOf(2, 1, 0)
     }
 }
@@ -397,6 +407,17 @@ internal object WeTypeIdentityStore {
     }
 }
 
+internal data class WeTypeVoiceReply(
+    val rawText: String,
+    val finalText: String,
+    val endFlag: Boolean
+)
+
+internal class WeTypeHttpStatusException(
+    val statusCode: Int,
+    val path: String
+) : IllegalStateException("WeType HTTP status $statusCode at $path")
+
 internal class WeTypeRpcClient(
     private val roundtripTransport: suspend (ByteArray) -> ByteArray
 ) {
@@ -422,7 +443,7 @@ internal class WeTypeRpcClient(
         }
         if (!ok) {
             uin = "0"
-            val body = "MAC" + "0".repeat(17 - "Mac16,12".length) + "Mac16,12" + WeTypeCrypto.randomLower(12)
+            val body = "MAC" + "0".repeat(17 - DEVICE_MODEL.length) + DEVICE_MODEL + WeTypeCrypto.randomLower(12)
             device = body + WeTypeCrypto.md5Upper((body + WeTypeCrypto.SIGN_KEY).toByteArray(Charsets.UTF_8))
             val (serverPub, token) = exchange(register = true)
             if (token.isEmpty()) {
@@ -446,12 +467,7 @@ internal class WeTypeRpcClient(
             uin = newUin.toString()
             WeTypeIdentityStore.save(context, WeTypeIdentityStore.Identity(device = device, uin = uin))
         }
-        val activeKey = key ?: error("Shared key missing")
-        roundtrip(
-            path = "/api_v2",
-            body = WeTypeCrypto.aesCrypt(activeKey, ByteArray(0), encrypt = true),
-            cmd = CMD_INIT
-        )
+        notifyInit()
     }
 
     suspend fun voice(
@@ -460,7 +476,23 @@ internal class WeTypeRpcClient(
         seq: Int,
         total: Int,
         end: Boolean
-    ): Pair<String, String> {
+    ): WeTypeVoiceReply = try {
+        voiceOnce(voiceId, opus, seq, total, end)
+    } catch (t: WeTypeHttpStatusException) {
+        if (t.statusCode != STATUS_SESSION_KEY_EXPIRED_A && t.statusCode != STATUS_SESSION_KEY_EXPIRED_B) {
+            throw t
+        }
+        refreshKey()
+        voiceOnce(voiceId, opus, seq, total, end)
+    }
+
+    private suspend fun voiceOnce(
+        voiceId: String,
+        opus: ByteArray?,
+        seq: Int,
+        total: Int,
+        end: Boolean
+    ): WeTypeVoiceReply {
         val activeKey = key ?: error("WeType session not initialized")
         val reqOut = ByteArrayOutputStream()
         reqOut.write(LiteProtobuf.encodeString(2, voiceId))
@@ -478,26 +510,52 @@ internal class WeTypeRpcClient(
         if (total != 0) {
             reqOut.write(LiteProtobuf.encodeInt(11, total.toLong()))
         }
-        val wrapped = LiteProtobuf.encodeBytes(1, reqOut.toByteArray())
-        val compressed = WeTypeCrypto.snappyCompress(wrapped)
-        val encrypted = WeTypeCrypto.aesCrypt(activeKey, compressed, encrypt = true)
+        val payload = LiteProtobuf.encodeBytes(1, reqOut.toByteArray())
+        val useSnappy = payload.size >= SNAPPY_MIN_BYTES
+        val wireBody = if (useSnappy) WeTypeCrypto.snappyCompress(payload) else payload
+        val encrypted = WeTypeCrypto.aesCrypt(activeKey, wireBody, encrypt = true)
         val (respBody, respHeaders) = roundtrip(
             path = "/api_v2",
             body = encrypted,
             cmd = CMD_VOICE,
-            compression = "2"
+            compression = if (useSnappy) "2" else "1"
         )
+        if (respBody.isEmpty()) {
+            return WeTypeVoiceReply(rawText = "", finalText = "", endFlag = false)
+        }
         var plain = WeTypeCrypto.aesCrypt(activeKey, respBody, encrypt = false)
-        val compHeader = respHeaders["Kb-CompressionType"] ?: respHeaders["CompressionType"]
+        val compHeader = respHeaders.entries.firstOrNull {
+            it.key.equals("Kb-CompressionType", ignoreCase = true) ||
+                it.key.equals("CompressionType", ignoreCase = true)
+        }?.value
         if (compHeader == "2") {
             plain = WeTypeCrypto.snappyDecompress(plain)
         }
-        var replyFields = LiteProtobuf.parseFields(plain)
+        val replyFields = LiteProtobuf.parseFields(plain)
         val inner = LiteProtobuf.lastBytes(replyFields, 1)
-        if (inner != null) {
-            replyFields = LiteProtobuf.parseFields(inner)
+        val fields = if (inner != null) LiteProtobuf.parseFields(inner) else replyFields
+        return WeTypeVoiceReply(
+            rawText = LiteProtobuf.lastString(fields, 4),
+            finalText = LiteProtobuf.lastString(fields, 14),
+            endFlag = LiteProtobuf.lastInt(fields, 5) == 1L
+        )
+    }
+
+    private suspend fun notifyInit() {
+        val activeKey = key ?: error("Shared key missing")
+        roundtrip(
+            path = "/api_v2",
+            body = WeTypeCrypto.aesCrypt(activeKey, ByteArray(0), encrypt = true),
+            cmd = CMD_INIT
+        )
+    }
+
+    private suspend fun refreshKey() {
+        if (device.isEmpty() || uin.isEmpty() || uin == "0") {
+            error("WeType identity unavailable for key refresh")
         }
-        return LiteProtobuf.lastString(replyFields, 4) to LiteProtobuf.lastString(replyFields, 14)
+        exchange(register = false)
+        notifyInit()
     }
 
     private suspend fun syncTime() {
@@ -519,7 +577,7 @@ internal class WeTypeRpcClient(
         reqOut.write(LiteProtobuf.encodeString(2, pub))
         reqOut.write(LiteProtobuf.encodeString(4, device))
         reqOut.write(LiteProtobuf.encodeString(7, ""))
-        reqOut.write(LiteProtobuf.encodeString(8, "Mac16,12"))
+        reqOut.write(LiteProtobuf.encodeString(8, DEVICE_MODEL))
         reqOut.write(LiteProtobuf.encodeString(9, ""))
         if (register) {
             reqOut.write(LiteProtobuf.encodeInt(3, 1L))
@@ -636,7 +694,7 @@ internal class WeTypeRpcClient(
         val respFields = LiteProtobuf.parseFields(innerHttp)
         val statusCode = LiteProtobuf.lastInt(respFields, 2).toInt()
         if (statusCode != 200) {
-            error("WeType HTTP status $statusCode at $path")
+            throw WeTypeHttpStatusException(statusCode, path)
         }
         val respHeaders = LinkedHashMap<String, String>()
         for ((fieldNum, value) in respFields) {
@@ -656,10 +714,23 @@ internal class WeTypeRpcClient(
 
     companion object {
         private const val HOST = "wetype.weixin.qq.com"
+        private const val DEVICE_MODEL = "Mac16,12"
         private const val CMD_DH = 2147483646
         private const val CMD_UIN = 0x7FFFFDFD
         private const val CMD_INIT = 8074
         private const val CMD_VOICE = 4548
+        private const val SNAPPY_MIN_BYTES = 301
+        private const val STATUS_SESSION_KEY_EXPIRED_A = 5004
+        private const val STATUS_SESSION_KEY_EXPIRED_B = 5011
+
+        fun isServerPushFrame(raw: ByteArray): Boolean = try {
+            val fields = LiteProtobuf.parseFields(raw)
+            val hasZeroSeq = fields.any { it.first == 2 && it.second == 0L }
+            val hasHttp = fields.any { it.first == 4 && it.second is ByteArray }
+            hasZeroSeq && !hasHttp
+        } catch (_: Throwable) {
+            false
+        }
     }
 }
 
