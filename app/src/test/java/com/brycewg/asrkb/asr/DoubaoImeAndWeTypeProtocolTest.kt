@@ -118,7 +118,7 @@ class DoubaoImeAndWeTypeProtocolTest {
 
         // 验证 ECDH 乘法满足交换律且标量 1 返回基点
         val gPoint = WeTypeCrypto.pointMul(BigInteger.ONE)!!
-        assertEquals(130, WeTypeCrypto.encodeUncompressedPoint(gPoint).length)
+        assertEquals(66, WeTypeCrypto.encodeUncompressedPoint(gPoint).length)
     }
 
     @Test
@@ -183,6 +183,139 @@ class DoubaoImeAndWeTypeProtocolTest {
         assertEquals("测试", raw)
         assertEquals("测试。", finalText)
         WeTypeIdentityStore.resetIdentity(context)
+    }
+
+    @Test
+    fun weTypeVoiceRetriesAfterSessionKeyExpiredAndParsesEndFlag() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WeTypeIdentityStore.resetIdentity(context)
+        WeTypeIdentityStore.save(context, WeTypeIdentityStore.Identity(device = "cached-device", uin = "12345"))
+        val serverPriv = WeTypeCrypto.randomScalar()
+        val serverPub = WeTypeCrypto.encodeUncompressedPoint(WeTypeCrypto.pointMul(serverPriv)!!)
+        var negotiatedKey: ByteArray? = null
+        var dhCalls = 0
+        var voiceAttempts = 0
+        val requestCompression = mutableListOf<String>()
+
+        val rpc = WeTypeRpcClient { frame ->
+            val req = parseWeTypeRequest(frame)
+            when (req.path) {
+                "/timestamp" -> weTypeResponseFrame(200, emptyList(), LiteProtobuf.encodeInt(1, 1_760_000_000_000L))
+                "/oauth_pubkey_v2" -> {
+                    dhCalls++
+                    val dhReq = LiteProtobuf.parseFields(WeTypeCrypto.aesCrypt(WeTypeCrypto.BOOT_KEY, req.body, false))
+                    negotiatedKey = WeTypeCrypto.sharedKey(serverPriv, LiteProtobuf.lastString(dhReq, 1))
+                    val reply = LiteProtobuf.encodeString(2, serverPub) + LiteProtobuf.encodeString(4, "tok-2")
+                    weTypeResponseFrame(200, emptyList(), WeTypeCrypto.aesCrypt(WeTypeCrypto.BOOT_KEY, reply, true))
+                }
+                "/api_v2" -> {
+                    val key = negotiatedKey ?: error("Missing negotiated key")
+                    val plain = WeTypeCrypto.aesCrypt(key, req.body, false)
+                    if (plain.isEmpty()) {
+                        weTypeResponseFrame(200, emptyList(), WeTypeCrypto.aesCrypt(key, ByteArray(0), true))
+                    } else {
+                        voiceAttempts++
+                        val compression = req.headers["Kb-CompressionType"].orEmpty()
+                        requestCompression += compression
+                        val payload = if (compression == "2") WeTypeCrypto.snappyDecompress(plain) else plain
+                        assertEquals(1, LiteProtobuf.parseFields(payload).first().first)
+                        if (voiceAttempts == 1) {
+                            weTypeResponseFrame(5004, emptyList(), ByteArray(0))
+                        } else {
+                            val innerReply = LiteProtobuf.encodeString(4, "重试") +
+                                LiteProtobuf.encodeString(14, "重试。") +
+                                LiteProtobuf.encodeInt(5, 1L)
+                            val body = WeTypeCrypto.snappyCompress(LiteProtobuf.encodeBytes(1, innerReply))
+                            weTypeResponseFrame(
+                                200,
+                                listOf("kb-compressiontype" to "2"),
+                                WeTypeCrypto.aesCrypt(key, body, true)
+                            )
+                        }
+                    }
+                }
+                else -> error("Unexpected path: ${req.path}")
+            }
+        }
+
+        try {
+            rpc.handshake(context)
+            assertEquals(1, dhCalls)
+
+            val reply = rpc.voice("vid-1", byteArrayOf(1, 2, 3), 1, 3, true)
+            assertEquals("重试", reply.rawText)
+            assertEquals("重试。", reply.finalText)
+            assertTrue(reply.endFlag)
+            assertEquals(2, dhCalls)
+            assertEquals(2, voiceAttempts)
+            assertEquals(listOf("1", "1"), requestCompression)
+
+            val largeReply = rpc.voice("vid-1", ByteArray(600) { 1 }, 2, 603, false)
+            assertEquals("重试", largeReply.rawText)
+            assertEquals(listOf("1", "1", "2"), requestCompression)
+        } finally {
+            WeTypeIdentityStore.resetIdentity(context)
+        }
+    }
+
+    @Test
+    fun weTypeServerPushFramesAreNotTreatedAsReplies() {
+        val push = LiteProtobuf.encodeInt(1, 0L) +
+            LiteProtobuf.encodeInt(2, 0L) +
+            LiteProtobuf.encodeBytes(3, byteArrayOf(1, 2, 3))
+        assertTrue(WeTypeRpcClient.isServerPushFrame(push))
+
+        val reply = LiteProtobuf.encodeInt(2, 7L) +
+            LiteProtobuf.encodeBytes(4, LiteProtobuf.encodeInt(2, 200L))
+        assertFalse(WeTypeRpcClient.isServerPushFrame(reply))
+
+        val pushWithHttp = LiteProtobuf.encodeInt(2, 0L) + LiteProtobuf.encodeBytes(4, byteArrayOf())
+        assertFalse(WeTypeRpcClient.isServerPushFrame(pushWithHttp))
+        assertFalse(WeTypeRpcClient.isServerPushFrame(byteArrayOf(0x08, 0x01)))
+    }
+
+    private data class ParsedWeTypeRequest(
+        val path: String,
+        val headers: Map<String, String>,
+        val body: ByteArray
+    )
+
+    private fun parseWeTypeRequest(frame: ByteArray): ParsedWeTypeRequest {
+        val outer = LiteProtobuf.parseFields(frame)
+        val httpBytes = LiteProtobuf.lastBytes(outer, 5)!!
+        val httpFields = LiteProtobuf.parseFields(httpBytes)
+        val headers = LinkedHashMap<String, String>()
+        for ((num, value) in httpFields) {
+            if (num != 5 || value !is ByteArray) continue
+            val kv = LiteProtobuf.parseFields(value)
+            val name = LiteProtobuf.lastString(kv, 1)
+            if (name.isNotEmpty()) headers[name] = LiteProtobuf.lastString(kv, 2)
+        }
+        return ParsedWeTypeRequest(
+            path = LiteProtobuf.lastString(httpFields, 3),
+            headers = headers,
+            body = LiteProtobuf.lastBytes(httpFields, 6) ?: ByteArray(0)
+        )
+    }
+
+    private fun weTypeResponseFrame(
+        status: Long,
+        headers: List<Pair<String, String>>,
+        body: ByteArray
+    ): ByteArray {
+        val httpResp = ByteArrayOutputStream().apply {
+            write(LiteProtobuf.encodeInt(2, status))
+            headers.forEach { (k, v) ->
+                write(
+                    LiteProtobuf.encodeBytes(
+                        4,
+                        LiteProtobuf.encodeString(1, k) + LiteProtobuf.encodeString(2, v)
+                    )
+                )
+            }
+            write(LiteProtobuf.encodeBytes(5, body))
+        }.toByteArray()
+        return LiteProtobuf.encodeBytes(4, httpResp)
     }
 
     @Test
