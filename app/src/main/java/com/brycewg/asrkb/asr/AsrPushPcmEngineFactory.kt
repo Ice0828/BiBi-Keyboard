@@ -61,6 +61,7 @@ internal enum class AsrPushPcmEngineConstructorKey(
     OpenAiRealtime("OpenAiRealtimeAsrEngine", AsrPushPcmEngineFamily.NativeStream),
     DashscopeStream("DashscopeStreamAsrEngine", AsrPushPcmEngineFamily.NativeStream),
     SonioxStream("SonioxStreamAsrEngine", AsrPushPcmEngineFamily.NativeStream),
+    StepAudioStream("StepAudioStreamAsrEngine", AsrPushPcmEngineFamily.NativeStream),
     SenseVoicePushPcmPseudoStream("SenseVoicePushPcmPseudoStreamAsrEngine", AsrPushPcmEngineFamily.PseudoStream),
     FireRedAsrPushPcmPseudoStream("FireRedAsrPushPcmPseudoStreamAsrEngine", AsrPushPcmEngineFamily.PseudoStream),
     XAsrStream("XAsrStreamAsrEngine", AsrPushPcmEngineFamily.LocalStream),
@@ -208,6 +209,7 @@ internal class AsrPushPcmEngineFactory(
         AsrVendor.OpenAI -> AsrPushPcmEngineConstructorKey.OpenAiRealtime
         AsrVendor.DashScope -> AsrPushPcmEngineConstructorKey.DashscopeStream
         AsrVendor.Soniox -> AsrPushPcmEngineConstructorKey.SonioxStream
+        AsrVendor.StepAudio -> AsrPushPcmEngineConstructorKey.StepAudioStream
         AsrVendor.XAsr -> AsrPushPcmEngineConstructorKey.XAsrStream
         AsrVendor.Tencent -> AsrPushPcmEngineConstructorKey.TencentStream
         AsrVendor.DoubaoIme -> AsrPushPcmEngineConstructorKey.DoubaoImeStream
@@ -287,6 +289,8 @@ internal object RealAsrPushPcmEngineConstructorTable : AsrPushPcmEngineConstruct
             DashscopeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
         AsrPushPcmEngineConstructorKey.SonioxStream ->
             SonioxStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
+        AsrPushPcmEngineConstructorKey.StepAudioStream ->
+            StepAudioStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
         AsrPushPcmEngineConstructorKey.SenseVoicePushPcmPseudoStream ->
             SenseVoicePushPcmPseudoStreamAsrEngine(
                 request.context,

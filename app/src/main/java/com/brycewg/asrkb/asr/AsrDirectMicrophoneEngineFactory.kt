@@ -71,6 +71,7 @@ internal enum class AsrDirectMicrophoneEngineConstructorKey(
     OpenAiRealtime("OpenAiRealtimeAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
     DashscopeStream("DashscopeStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
     SonioxStream("SonioxStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
+    StepAudioStream("StepAudioStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
     SenseVoicePseudoStream("SenseVoicePseudoStreamAsrEngine", AsrDirectMicrophoneEngineFamily.LocalPseudoStream),
     FireRedAsrPseudoStream("FireRedAsrPseudoStreamAsrEngine", AsrDirectMicrophoneEngineFamily.LocalPseudoStream),
     XAsrStream("XAsrStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
@@ -203,6 +204,7 @@ internal class AsrDirectMicrophoneEngineFactory(
         AsrVendor.OpenAI -> AsrDirectMicrophoneEngineConstructorKey.OpenAiRealtime
         AsrVendor.DashScope -> AsrDirectMicrophoneEngineConstructorKey.DashscopeStream
         AsrVendor.Soniox -> AsrDirectMicrophoneEngineConstructorKey.SonioxStream
+        AsrVendor.StepAudio -> AsrDirectMicrophoneEngineConstructorKey.StepAudioStream
         AsrVendor.XAsr -> AsrDirectMicrophoneEngineConstructorKey.XAsrStream
         AsrVendor.Tencent -> AsrDirectMicrophoneEngineConstructorKey.TencentStream
         AsrVendor.DoubaoIme -> AsrDirectMicrophoneEngineConstructorKey.DoubaoImeStream
@@ -285,6 +287,8 @@ internal object RealAsrDirectMicrophoneEngineConstructorTable : AsrDirectMicroph
             DashscopeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
         AsrDirectMicrophoneEngineConstructorKey.SonioxStream ->
             SonioxStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
+        AsrDirectMicrophoneEngineConstructorKey.StepAudioStream ->
+            StepAudioStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
         AsrDirectMicrophoneEngineConstructorKey.SenseVoicePseudoStream ->
             SenseVoicePseudoStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, request.onRequestDuration)
         AsrDirectMicrophoneEngineConstructorKey.FireRedAsrPseudoStream ->
@@ -314,6 +318,7 @@ internal fun Prefs.asrEngineModePreferencesSnapshot(): AsrEngineModePreferences 
         openAiStreamingEnabled = isOpenAiStreamingEffective(),
         dashScopeStreamingEnabled = isDashStreamingModelSelected(),
         sonioxStreamingEnabled = sonioxStreamingEnabled,
+        stepAudioStreamingEnabled = stepAudioStreamingEnabled,
         senseVoicePseudoStreamEnabled = svPseudoStreamEnabled,
         fireRedPseudoStreamEnabled = frPseudoStreamEnabled,
         tencentStreamingEnabled = tencentStreamingEnabled

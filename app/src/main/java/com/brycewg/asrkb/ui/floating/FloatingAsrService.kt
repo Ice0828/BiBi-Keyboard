@@ -305,7 +305,6 @@ class FloatingAsrService : Service() {
         hideBall()
         viewManager.cleanup()
         asrSessionManager.cleanup()
-        touchHandler.cleanup()
 
         try {
             serviceScope.cancel()
@@ -483,10 +482,12 @@ class FloatingAsrService : Service() {
         }
 
         startContinuousCaptureForBall()
+        com.brycewg.asrkb.asr.VoxLock.preload(this, prefs)
         tryPreloadLocalAsrOnce()
     }
 
     private fun hideBall() {
+        touchHandler.cleanup()
         stopContinuousCaptureForBall()
         viewManager.hideBall()
         if (DebugLogManager.isRecording()) {

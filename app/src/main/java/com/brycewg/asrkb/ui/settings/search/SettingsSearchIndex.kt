@@ -141,7 +141,8 @@ object SettingsSearchIndex {
         item(R.string.label_return_prev_ime_on_hide, R.string.section_input_behavior)
         item(R.string.label_ime_switch_target, R.string.section_input_behavior)
         item(R.string.label_audio_ducking_on_record, R.string.section_audio_and_link)
-        item(R.string.label_offline_denoise, R.string.section_audio_and_link)
+        item(R.string.audio_quality_mode, R.string.section_audio_and_link)
+        item(R.string.voxlock_settings, R.string.section_audio_and_link)
         item(R.string.label_auto_cancel_empty_audio_input, R.string.section_audio_and_link)
         item(R.string.label_auto_filter_silent_audio_segments, R.string.section_audio_and_link)
         item(R.string.label_upload_audio_compression, R.string.section_audio_and_link)
@@ -158,6 +159,7 @@ object SettingsSearchIndex {
         item(R.string.label_language, R.string.section_main_ui)
         item(R.string.settings_ui_mode, R.string.section_main_ui)
         item(R.string.settings_theme_mode, R.string.section_main_ui)
+        item(R.string.settings_app_icon_style, R.string.section_main_ui)
         item(R.string.settings_app_icon_color, R.string.section_main_ui)
         item(R.string.label_hide_recent_task_card, R.string.section_main_ui)
         item(R.string.label_keyboard_height, R.string.section_keyboard_ui)
@@ -175,8 +177,34 @@ object SettingsSearchIndex {
         }
         item(R.string.label_floating_asr, R.string.section_floating_basic)
         item(R.string.label_floating_only_when_ime_visible, R.string.section_floating_basic)
-        item(R.string.label_floating_hold_to_record, R.string.section_floating_basic)
-        item(R.string.label_floating_direct_drag, R.string.section_floating_basic)
+        add(
+            DeclarativeEntry(
+                R.string.label_floating_menu_editor,
+                screen,
+                BibiSettingsRoute.FloatingMenuEditor,
+                R.string.section_floating_basic,
+                listOf("menu", "customize", "order", "菜单", "排序")
+            )
+        )
+        item(
+            R.string.label_floating_hold_to_record,
+            R.string.section_floating_basic,
+            "tap",
+            "single tap",
+            "double tap",
+            "hold",
+            "long press",
+            "单击",
+            "双击",
+            "长按",
+            "單擊",
+            "長按",
+            "タップ",
+            "長押し"
+        )
+        item(R.string.label_floating_ai_edit_gesture, R.string.section_floating_basic, "AI", "edit", "编辑")
+        item(R.string.label_floating_menu_gestures, R.string.section_floating_basic, "menu", "swipe", "菜单", "滑动")
+        item(R.string.label_floating_direct_drag, R.string.section_floating_basic, "drag", "move", "拖动", "移动")
         item(
             R.string.label_floating_recording_screen_anim,
             R.string.section_floating_recording_shared,
@@ -195,17 +223,15 @@ object SettingsSearchIndex {
         item(R.string.label_shake_recording, R.string.section_shake_recording, "shake", "摇一摇", "振って")
         item(R.string.label_shake_recording_sensitivity, R.string.section_shake_recording, "shake", "灵敏度", "感度")
         item(R.string.label_floating_recording_feedback, R.string.section_floating_recording_shared, "sound", "声音", "提示音", "反馈", "震动", "haptic", "feedback")
-        item(
-            R.string.label_floating_a11y_android13_api,
-            R.string.section_floating_compat,
-            "Android 13",
-            "commitText",
-            "新版 API"
+        add(
+            DeclarativeEntry(
+                R.string.label_floating_write_compatibility_apps,
+                screen,
+                BibiSettingsRoute.FloatingWriteCompatibility,
+                R.string.section_floating_compat,
+                listOf("commitText", "compatible writing", "白名单", "兼容写入")
+            )
         )
-        item(R.string.label_floating_write_compat, R.string.section_floating_compat)
-        item(R.string.label_floating_write_compat_pkgs, R.string.section_floating_compat)
-        item(R.string.label_floating_write_paste, R.string.section_floating_compat)
-        item(R.string.label_floating_write_paste_pkgs, R.string.section_floating_compat)
     }
 
     private fun MutableList<DeclarativeEntry>.addAsrEntries() {
@@ -307,6 +333,15 @@ object SettingsSearchIndex {
         item(R.string.label_ai_edit_custom_prompt_enabled, R.string.section_ai_edit, "prompt")
         item(R.string.label_ai_edit_system_prompt, R.string.section_ai_edit, "prompt")
         item(R.string.label_llm_vendor, R.string.section_post_process_model, "llm")
+        item(
+            R.string.llm_vendor_decision_models,
+            R.string.section_post_process_model,
+            "Gemini",
+            "gemini-decision-1",
+            "Liquid",
+            "Baseten",
+            "TypeSafe"
+        )
         item(R.string.label_llm_choose_profile, R.string.section_post_process_model)
         item(R.string.label_llm_model_select, R.string.section_post_process_model)
         item(
@@ -413,6 +448,7 @@ object SettingsSearchIndex {
         item(R.string.btn_import_from_file, R.string.section_file_backup)
         item(R.string.hint_webdav_url, R.string.section_webdav_sync, "webdav")
         item(R.string.hint_webdav_username, R.string.section_webdav_sync, "webdav")
+        item(R.string.backup_password, R.string.section_webdav_sync, "webdav")
         item(R.string.hint_webdav_password, R.string.section_webdav_sync, "webdav")
         item(R.string.btn_webdav_upload, R.string.section_webdav_sync, "webdav")
         item(R.string.btn_webdav_download, R.string.section_webdav_sync, "webdav")
@@ -425,6 +461,7 @@ object SettingsSearchIndex {
             add(DeclarativeEntry(title, screen, route, section, keywords.toList()))
         }
         item(R.string.about_auto_update_check)
+        item(R.string.about_contact_author, null, "contact", "feedback", "email", "反馈", "邮箱", "回饋", "電子郵件", "メール", "البريد")
         item(R.string.about_open_github)
         item(R.string.about_open_website)
         item(R.string.about_open_docs)

@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -27,6 +28,7 @@ import com.brycewg.asrkb.asr.ContinuousCaptureCoordinator
 import com.brycewg.asrkb.asr.ContinuousCaptureOwner
 import com.brycewg.asrkb.asr.LlmPostProcessor
 import com.brycewg.asrkb.asr.LocalModelCheck
+import com.brycewg.asrkb.asr.VoxLock
 import com.brycewg.asrkb.asr.isLocalAsrPrepared
 import com.brycewg.asrkb.asr.localModelErrorMessage
 import com.brycewg.asrkb.asr.partitionAsrVendorsByConfigured
@@ -35,6 +37,7 @@ import com.brycewg.asrkb.clipboard.ClipboardSyncRuntimeService
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.ui.AsrVendorUi
+import com.brycewg.asrkb.ui.BibiViewThemes
 import com.brycewg.asrkb.ui.SettingsHostActivity
 import com.brycewg.asrkb.util.HapticFeedbackHelper
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +107,15 @@ class AsrKeyboardService :
     override fun attachBaseContext(newBase: android.content.Context?) {
         val wrapped = newBase?.let { LocaleHelper.wrap(it) }
         super.attachBaseContext(wrapped ?: newBase)
+    }
+
+    private val imeInflater by lazy {
+        LayoutInflater.from(baseContext).cloneInContext(this)
+    }
+
+    override fun getSystemService(name: String): Any? = when (name) {
+        LAYOUT_INFLATER_SERVICE -> imeInflater
+        else -> super.getSystemService(name)
     }
 
     // ========== 组件实例 ==========
@@ -311,6 +323,7 @@ class AsrKeyboardService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        VoxLock.preload(this, prefs)
         imeViewVisible = true
         layoutController?.onInputViewStarted()
         if (layoutController?.applyKeyboardHeightScale() == true) {
@@ -811,24 +824,26 @@ class AsrKeyboardService :
      * 这里在菜单消失时检测输入视图是否已被隐藏，如已隐藏则请求重新显示。
      */
     private fun showPopupMenuKeepingIme(popup: PopupMenu) {
-        popup.setOnDismissListener {
-            // 仅在弹出后短时间内发生收起时尝试恢复，避免干扰用户主动收起键盘
-            val now = System.currentTimeMillis()
-            if (now - lastPopupMenuShownAt > 2000L) return@setOnDismissListener
-            if (!isInputViewShown && currentInputEditorInfo != null) {
-                try {
-                    requestShowSelf(0)
-                } catch (t: Throwable) {
-                    android.util.Log.w(
-                        "AsrKeyboardService",
-                        "Failed to re-show IME after popup dismiss",
-                        t
-                    )
-                }
-            }
-        }
+        popup.setOnDismissListener { restoreImeAfterPopup() }
         lastPopupMenuShownAt = System.currentTimeMillis()
         popup.show()
+    }
+
+    private fun restoreImeAfterPopup() {
+        // 仅在弹出后短时间内发生收起时尝试恢复，避免干扰用户主动收起键盘
+        val now = System.currentTimeMillis()
+        if (now - lastPopupMenuShownAt > 2000L) return
+        if (!isInputViewShown && currentInputEditorInfo != null) {
+            try {
+                requestShowSelf(0)
+            } catch (t: Throwable) {
+                android.util.Log.w(
+                    "AsrKeyboardService",
+                    "Failed to re-show IME after popup dismiss",
+                    t
+                )
+            }
+        }
     }
 
     internal fun checkAsrReady(): Boolean {
@@ -1045,39 +1060,29 @@ class AsrKeyboardService :
     private fun showPromptPicker(anchor: View) {
         val presets = prefs.getPromptPresets()
         if (presets.isEmpty()) return
-        val popup = PopupMenu(anchor.context, anchor)
-        presets.forEachIndexed { idx, p ->
-            val item = popup.menu.add(0, idx, idx, p.title)
-            item.isCheckable = true
-            if (p.id == prefs.activePromptId) item.isChecked = true
-        }
-        popup.menu.setGroupCheckable(0, true, true)
-        popup.setOnMenuItemClickListener { mi ->
-            val position = mi.itemId
-            val preset = presets.getOrNull(position) ?: return@setOnMenuItemClickListener false
+        val activePromptId = prefs.activePromptId
+        showKeyboardPicker(
+            anchor,
+            presets.map { it.title },
+            presets.indexOfFirst { it.id == activePromptId }
+        ) { index ->
+            val preset = presets[index]
             prefs.activePromptId = preset.id
             uiRenderer?.clearStatusTextStyle()
             viewRefs?.txtStatusText?.text = getString(R.string.switched_preset, preset.title)
-            true
         }
-        showPopupMenuKeepingIme(popup)
     }
 
     private fun showVendorPicker(anchor: View) {
         val vendors = partitionAsrVendorsByConfigured(this, prefs, AsrVendorUi.ordered()).configured
         if (vendors.isEmpty()) return
-        val popup = PopupMenu(anchor.context, anchor)
-        val cur = prefs.asrVendor
-        vendors.forEachIndexed { idx, v ->
-            val item = popup.menu.add(0, idx, idx, AsrVendorUi.name(this, v))
-            item.isCheckable = true
-            if (v == cur) item.isChecked = true
-        }
-        popup.menu.setGroupCheckable(0, true, true)
-        popup.setOnMenuItemClickListener { mi ->
-            val position = mi.itemId
-            val vendor = vendors.getOrNull(position)
-            if (vendor != null && vendor != prefs.asrVendor) {
+        showKeyboardPicker(
+            anchor,
+            vendors.map { AsrVendorUi.name(this, it) },
+            vendors.indexOf(prefs.asrVendor)
+        ) { index ->
+            val vendor = vendors[index]
+            if (vendor != prefs.asrVendor) {
                 val old = prefs.asrVendor
                 prefs.asrVendor = vendor
 
@@ -1124,6 +1129,30 @@ class AsrKeyboardService :
                 }
                 viewRefs?.txtStatusText?.text = getString(R.string.switched_preset, name)
             }
+        }
+    }
+
+    private fun showKeyboardPicker(
+        anchor: View,
+        titles: List<String>,
+        selectedIndex: Int,
+        onSelect: (Int) -> Unit
+    ) {
+        val theme = BibiViewThemes.resolve(anchor.context, prefs)
+        if (theme.isMiuix) {
+            lastPopupMenuShownAt = System.currentTimeMillis()
+            showMiuixKeyboardPicker(anchor, theme, titles, selectedIndex, ::restoreImeAfterPopup, onSelect)
+            return
+        }
+
+        val popup = PopupMenu(anchor.context, anchor)
+        titles.forEachIndexed { index, title ->
+            popup.menu.add(0, index, index, title)
+        }
+        popup.menu.setGroupCheckable(0, true, true)
+        if (selectedIndex >= 0) popup.menu.getItem(selectedIndex).isChecked = true
+        popup.setOnMenuItemClickListener { item ->
+            onSelect(item.itemId)
             true
         }
         showPopupMenuKeepingIme(popup)

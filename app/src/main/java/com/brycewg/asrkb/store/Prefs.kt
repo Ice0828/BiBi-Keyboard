@@ -7,7 +7,6 @@ package com.brycewg.asrkb.store
 
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.os.LocaleList
 import android.util.Log
 import androidx.annotation.StringRes
@@ -15,6 +14,7 @@ import androidx.core.content.edit
 import androidx.core.os.LocaleListCompat
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.asr.AsrVendor
+import com.brycewg.asrkb.asr.AudioQualityMode
 import com.brycewg.asrkb.asr.BackupAsrLocalResidency
 import com.brycewg.asrkb.asr.GeminiAsrMode
 import com.brycewg.asrkb.asr.LlmReasoningThreshold
@@ -324,10 +324,17 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTO_FILTER_SILENT_AUDIO_SEGMENTS, false)
         set(value) = sp.edit { putBoolean(KEY_AUTO_FILTER_SILENT_AUDIO_SEGMENTS, value) }
 
-    // 非流式音频降噪（上传前/本地离线识别前），默认开启
-    var offlineDenoiseEnabled: Boolean
-        get() = sp.getBoolean(KEY_OFFLINE_DENOISE_ENABLED, true)
-        set(value) = sp.edit { putBoolean(KEY_OFFLINE_DENOISE_ENABLED, value) }
+    var audioQualityMode: AudioQualityMode
+        get() = AudioQualityMode.fromId(sp.getString(KEY_AUDIO_QUALITY_MODE, null)) ?: AudioQualityMode.Off
+        set(value) = sp.edit { putString(KEY_AUDIO_QUALITY_MODE, value.id) }
+
+    internal var voxLockModel: com.brycewg.asrkb.asr.VoxLockModel
+        get() = com.brycewg.asrkb.asr.VoxLockModel.fromId(sp.getString(KEY_VOXLOCK_MODEL, null))
+        set(value) = sp.edit { putString(KEY_VOXLOCK_MODEL, value.id) }
+
+    var voxLockKeepAliveMinutes: Int
+        get() = sp.getInt(KEY_VOXLOCK_KEEP_ALIVE_MINUTES, -1)
+        set(value) = sp.edit { putInt(KEY_VOXLOCK_KEEP_ALIVE_MINUTES, value) }
 
     // 在线非流式识别上传前压缩，默认开启以节省上传体积
     var uploadAudioCompressionEnabled: Boolean
@@ -549,6 +556,11 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_APP_ICON_COLOR, APP_ICON_COLOR_SYSTEM) ?: APP_ICON_COLOR_SYSTEM
         set(value) = sp.edit { putString(KEY_APP_ICON_COLOR, value) }
 
+    // 应用图标造型（classic / rat / ox ...，默认常规款）
+    var appIconStyle: String
+        get() = sp.getString(KEY_APP_ICON_STYLE, APP_ICON_STYLE_CLASSIC) ?: APP_ICON_STYLE_CLASSIC
+        set(value) = sp.edit { putString(KEY_APP_ICON_STYLE, value) }
+
     // 自动检查更新开关（用于“每天首次进入设置页自动检查”）
     var autoUpdateCheckEnabled: Boolean
         get() = sp.getBoolean(KEY_AUTO_UPDATE_CHECK_ENABLED, true)
@@ -609,15 +621,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_FLOATING_DOCK_HIDDEN, false)
         set(value) = sp.edit { putBoolean(KEY_FLOATING_DOCK_HIDDEN, value) }
 
-    // 悬浮球：长按开始录音，松手停止；关闭时使用点按启停
-    var floatingBallHoldToRecordEnabled: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_HOLD_TO_RECORD_ENABLED, false)
-        set(value) = sp.edit { putBoolean(KEY_FLOATING_HOLD_TO_RECORD_ENABLED, value) }
+    internal var floatingBallGestureBindings: FloatingBallGestureBindings
+        get() = sp.getString(KEY_FLOATING_BALL_GESTURES, null)
+            ?.let(FloatingBallGestureBindings::decode) ?: FloatingBallGestureBindings.Default
+        set(value) = sp.edit { putString(KEY_FLOATING_BALL_GESTURES, value.encode()) }
 
-    // 悬浮球：直接拖动移动（无需长按进入移动模式）
-    var floatingBallDirectDragEnabled: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_DIRECT_DRAG_ENABLED, true)
-        set(value) = sp.edit { putBoolean(KEY_FLOATING_DIRECT_DRAG_ENABLED, value) }
+    internal var floatingMenuLayout: FloatingMenuLayout
+        get() = FloatingMenuLayout.decode(sp.getString(KEY_FLOATING_MENU_LAYOUT, "").orEmpty())
+        set(value) = sp.edit { putString(KEY_FLOATING_MENU_LAYOUT, value.encode()) }
+
+    internal fun saveFloatingMenuLayout(layout: FloatingMenuLayout, bindings: FloatingBallGestureBindings) {
+        sp.edit {
+            putString(KEY_FLOATING_MENU_LAYOUT, layout.encode())
+            putString(KEY_FLOATING_BALL_GESTURES, bindings.encode())
+        }
+    }
 
     // 悬浮球、音量键、摇一摇共享的录音设置
     var floatingRecordingScreenAnimEnabled: Boolean
@@ -683,36 +701,9 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_FLOATING_KEEP_ALIVE_PRIVILEGED_ENABLED, false)
         set(value) = sp.edit { putBoolean(KEY_FLOATING_KEEP_ALIVE_PRIVILEGED_ENABLED, value) }
 
-    // 悬浮球：写入文字兼容性模式（统一控制使用“全选+粘贴”等策略），默认开启
-    var floatingWriteTextCompatEnabled: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_WRITE_COMPAT_ENABLED, true)
-        set(value) = sp.edit { putBoolean(KEY_FLOATING_WRITE_COMPAT_ENABLED, value) }
-
-    // 兼容目标包名（每行一个；支持前缀匹配，例如 org.telegram）
-    var floatingWriteCompatPackages: String
-        get() = sp.getString(
-            KEY_FLOATING_WRITE_COMPAT_PACKAGES,
-            DEFAULT_FLOATING_WRITE_COMPAT_PACKAGES
-        )
-            ?: DEFAULT_FLOATING_WRITE_COMPAT_PACKAGES
-        set(value) = sp.edit { putString(KEY_FLOATING_WRITE_COMPAT_PACKAGES, value) }
-
-    // 悬浮球：写入采取粘贴方案（根据包名将结果仅复制到粘贴板），默认关闭
-    var floatingWriteTextPasteEnabled: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_WRITE_PASTE_ENABLED, false)
-        set(value) = sp.edit { putBoolean(KEY_FLOATING_WRITE_PASTE_ENABLED, value) }
-
-    // 粘贴方案目标包名（每行一个；all 表示全局生效；支持前缀匹配）
-    var floatingWritePastePackages: String
-        get() = sp.getString(KEY_FLOATING_WRITE_PASTE_PACKAGES, "") ?: ""
-        set(value) = sp.edit { putString(KEY_FLOATING_WRITE_PASTE_PACKAGES, value) }
-
-    // 无障碍写入：优先走 Android 13 Accessibility IME commitText，默认关闭
-    var floatingA11yAndroid13ApiEnabled: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_A11Y_ANDROID13_API_ENABLED, false)
-        set(value) = sp.edit { putBoolean(KEY_FLOATING_A11Y_ANDROID13_API_ENABLED, value) }
-
-    fun shouldUseA11yAndroid13Api(): Boolean = floatingA11yAndroid13ApiEnabled && Build.VERSION.SDK_INT >= 33
+    internal var floatingWriteCompatibilityPackages: String
+        get() = sp.getString(KEY_FLOATING_WRITE_COMPATIBILITY_PACKAGES, null) ?: DEFAULT_FLOATING_WRITE_COMPATIBILITY_PACKAGES
+        set(value) = sp.edit { putString(KEY_FLOATING_WRITE_COMPATIBILITY_PACKAGES, value) }
 
     // 输入法 Hook 模块总开关：可见性 / 文字插入 / PCM / 剪贴板 Actor，默认关闭
     var floatingImeBridgeEnabled: Boolean
@@ -1034,6 +1025,18 @@ class Prefs(context: Context) {
         get() = JevClassifierProvider.fromId(sp.getString(KEY_JEV_PROVIDER, "").orEmpty())
             ?: JevClassifierProvider.TYPESAFE
         set(value) = sp.edit { putString(KEY_JEV_PROVIDER, value.id) }
+
+    var jevGeminiApiKey: String by stringPref(KEY_JEV_GEMINI_API_KEY)
+
+    var jevGeminiModel: String by stringPref(KEY_JEV_GEMINI_MODEL)
+
+    var jevLiquidApiKey: String by stringPref(KEY_JEV_LIQUID_API_KEY)
+
+    var jevLiquidModel: String by stringPref(KEY_JEV_LIQUID_MODEL)
+
+    var jevBasetenApiKey: String by stringPref(KEY_JEV_BASETEN_API_KEY)
+
+    var jevBasetenModel: String by stringPref(KEY_JEV_BASETEN_MODEL)
 
     var jevOpenRouterApiKey: String
         get() = sp.getString(KEY_JEV_OPENROUTER_API_KEY, "") ?: ""
@@ -1607,6 +1610,15 @@ class Prefs(context: Context) {
         STEPAUDIO_ENDPOINT_PRESET_PAYGO
     )
 
+    var stepAudioStreamEndpoint: String by stringPref(KEY_STEPAUDIO_STREAM_ENDPOINT, "")
+
+    var stepAudioCustomModel: Boolean
+        get() = sp.getBoolean(KEY_STEPAUDIO_CUSTOM_MODEL, false)
+        set(value) = sp.edit { putBoolean(KEY_STEPAUDIO_CUSTOM_MODEL, value) }
+
+    val stepAudioStreamingEnabled: Boolean
+        get() = !stepAudioCustomModel && stepAudioModel == STEPAUDIO_ASR_MODEL_STREAM
+
     var stepAudioModel: String by stringPref(
         KEY_STEPAUDIO_MODEL,
         DEFAULT_STEPAUDIO_ASR_MODEL
@@ -1620,6 +1632,13 @@ class Prefs(context: Context) {
 
     fun getEffectiveStepAudioAsrEndpoint(): String {
         val preset = stepAudioEndpointPreset
+        if (stepAudioStreamingEnabled) {
+            return when (preset) {
+                STEPAUDIO_ENDPOINT_PRESET_CUSTOM -> stepAudioStreamEndpoint.trim()
+                STEPAUDIO_ENDPOINT_PRESET_CODING_PLAN -> "wss://api.stepfun.com/step_plan/v1/realtime/asr/stream"
+                else -> "wss://api.stepfun.com/v1/realtime/asr/stream"
+            }
+        }
         return if (preset == STEPAUDIO_ENDPOINT_PRESET_CUSTOM) {
             stepAudioEndpoint.trim()
         } else {
@@ -2405,6 +2424,11 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_WD_USERNAME, "") ?: ""
         set(value) = sp.edit { putString(KEY_WD_USERNAME, value.trim()) }
 
+    // 仅限本机使用，不随服务账号导出。
+    var webdavEncryptionPassword: String
+        get() = sp.getString(KEY_WD_ENCRYPTION_PASSWORD, "") ?: ""
+        set(value) = sp.edit { putString(KEY_WD_ENCRYPTION_PASSWORD, value) }
+
     var webdavPassword: String
         get() = sp.getString(KEY_WD_PASSWORD, "") ?: ""
         set(value) = sp.edit { putString(KEY_WD_PASSWORD, value.trim()) }
@@ -2420,6 +2444,7 @@ class Prefs(context: Context) {
         const val DEFAULT_SETTINGS_UI_MODE = "miuix"
         const val SETTINGS_THEME_MODE_SYSTEM = "system"
         const val APP_ICON_COLOR_SYSTEM = "system"
+        const val APP_ICON_STYLE_CLASSIC = "classic"
         const val SETTINGS_THEME_MODE_LIGHT = "light"
         const val SETTINGS_THEME_MODE_DARK = "dark"
         const val DEFAULT_KEEP_ALIVE_NOTIFICATION_CLICK_ROUTE = "history"
@@ -2527,9 +2552,11 @@ class Prefs(context: Context) {
 
         const val DEFAULT_STEPAUDIO_ASR_MODEL = "stepaudio-2.5-asr"
         const val STEPAUDIO_ASR_MODEL_MAX = "stepaudio-3-asr-max"
+        const val STEPAUDIO_ASR_MODEL_STREAM = "stepaudio-2.5-asr-stream"
         val STEPAUDIO_ASR_MODELS: List<String> = listOf(
             DEFAULT_STEPAUDIO_ASR_MODEL,
-            STEPAUDIO_ASR_MODEL_MAX
+            STEPAUDIO_ASR_MODEL_MAX,
+            STEPAUDIO_ASR_MODEL_STREAM
         )
         const val DEFAULT_COHERE_ASR_MODEL = "cohere-transcribe-03-2026"
         const val COHERE_ARABIC_ASR_MODEL = "cohere-transcribe-arabic-07-2026"
@@ -2579,9 +2606,6 @@ class Prefs(context: Context) {
             VOLUME_KEY_MODE_UP_START_DOWN_STOP,
             VOLUME_KEY_MODE_DOWN_START_UP_STOP
         )
-
-        // 悬浮写入兼容：默认目标包名（每行一个；支持前缀匹配）
-        const val DEFAULT_FLOATING_WRITE_COMPAT_PACKAGES = "org.telegram.messenger\nnu.gpu.nagram"
 
         // Soniox 默认端点
         const val SONIOX_API_BASE_URL = "https://api.soniox.com"
@@ -2646,6 +2670,7 @@ class Prefs(context: Context) {
         val ok = PrefsBackup.importJsonString(this, json)
         if (!ok) return false
         PrefsInitTasks.migrateFunAsrFromSenseVoiceIfNeeded(sp)
+        PrefsInitTasks.migrateSiliconFlowAsrModelsIfNeeded(sp)
         Log.i(TAG, "Successfully imported settings from JSON")
         return true
     }

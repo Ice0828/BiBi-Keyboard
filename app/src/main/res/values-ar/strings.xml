@@ -46,7 +46,7 @@
   <string name="label_recording_gesture_send">اسحب يميناً للإرسال</string>
   <string name="label_recording_tap_cancel">اضغط للإلغاء</string>
   <string name="label_recording_tap_send">اضغط للإرسال</string>
-  <string name="hint_swipe_down_lock">اسحب لأسفل لقفل التسجيل</string>
+  <string name="hint_swipe_to_lock">اسحب إلى هنا لقفل التسجيل</string>
   <string name="hint_tap_to_stop_recording">اضغط لإيقاف التسجيل</string>
 
   <string name="label_ai_edit_default_use_last_asr">تطبيق على مقطع النسخ النصي الأخير فقط</string>
@@ -74,6 +74,21 @@
   <string name="settings_theme_mode_system">اتباع النظام</string>
   <string name="settings_theme_mode_light">فاتح</string>
   <string name="settings_theme_mode_dark">داكن</string>
+  <string name="settings_app_icon_style">نمط أيقونة التطبيق</string>
+  <string name="settings_app_icon_style_summary">يغيّر أيقونة سطح المكتب؛ يُطبَّق مع إعداد لون الخلفية</string>
+  <string name="settings_app_icon_style_classic">كلاسيكي</string>
+  <string name="settings_app_icon_style_rat">فأر</string>
+  <string name="settings_app_icon_style_ox">ثور</string>
+  <string name="settings_app_icon_style_tiger">نمر</string>
+  <string name="settings_app_icon_style_rabbit">أرنب</string>
+  <string name="settings_app_icon_style_dragon">تنين</string>
+  <string name="settings_app_icon_style_snake">ثعبان</string>
+  <string name="settings_app_icon_style_horse">حصان</string>
+  <string name="settings_app_icon_style_goat">عنزة</string>
+  <string name="settings_app_icon_style_monkey">قرد</string>
+  <string name="settings_app_icon_style_rooster">ديك</string>
+  <string name="settings_app_icon_style_dog">كلب</string>
+  <string name="settings_app_icon_style_pig">خنزير</string>
   <string name="settings_app_icon_color">خلفية أيقونة التطبيق</string>
   <string name="settings_app_icon_color_summary">اللون المحدد لا يتبع الوضع الداكن للنظام</string>
   <string name="settings_app_icon_color_system">اتّباع النظام</string>
@@ -224,6 +239,12 @@
   <string name="keyboard_layout_import_failed">تخطيط JSON غير صالح</string>
   <string name="keyboard_layout_export_copied">تم نسخ تخطيط JSON</string>
   <string name="keyboard_layout_save_success">تم حفظ التخطيط</string>
+  <string name="keyboard_layout_recording_lock">قفل التسجيل</string>
+  <string name="keyboard_layout_outside_grid">الأزرار خارج الشبكة</string>
+  <string name="keyboard_layout_reposition">وضع الزر داخل الشبكة</string>
+  <string name="keyboard_layout_choose_size">اختيار حجم الزر</string>
+  <string name="keyboard_layout_no_space">لا توجد مساحة كافية لهذا الزر.</string>
+  <string name="keyboard_layout_mic_fully_covered">تغطي أزرار التسجيل الميكروفون في لوحة المفاتيح الرئيسية بالكامل. حرّك زرًا أو غيّر حجمه لإبقاء جزء من الميكروفون قابلًا للضغط.</string>
   <string name="keyboard_layout_error_invalid">التخطيط فيه أزرار مفقودة أو متداخلة أو خارج الحدود.</string>
   <string name="keyboard_layout_block_status">الحالة</string>
   <string name="keyboard_layout_block_ai_info">معلومات الذكاء الاصطناعي</string>
@@ -291,7 +312,6 @@
   <string name="label_audio_ducking_on_record">خفض الصوت أثناء التسجيل</string>
   <string name="label_auto_cancel_empty_audio_input">تجاهل الإدخال غير الصالح تلقائياً</string>
   <string name="label_auto_filter_silent_audio_segments">تصفية الأجزاء الصامتة تلقائياً</string>
-  <string name="label_offline_denoise">إزالة ضوضاء دون اتصال لـ ASR غير المباشر</string>
   <string name="label_upload_audio_compression">ضغط الصوت قبل الرفع</string>
   <string name="label_headset_mic_priority">تجربة ميكروفون السماعة (تجريبي)</string>
   <!-- External IME linking (AIDL) -->
@@ -321,8 +341,6 @@
   <string name="model_guide_select_prompt">يرجى اختيار نوع النموذج</string>
   <string name="model_guide_downloading">جارٍ تنزيل النموذج، انتظر…</string>
   <string name="model_guide_download_complete">اكتمل تنزيل النموذج</string>
-  <string name="model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html</string>
-  <string name="local_model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html#%E6%9C%AC%E5%9C%B0%E6%A8%A1%E5%9E%8B%E9%85%8D%E7%BD%AE%E6%8C%87%E5%8D%97</string>
   <string name="label_return_prev_ime_on_hide">التبديل إلى IME محدد عند الإخفاء</string>
   <string name="toast_bt_connect_permission_required">يلزم إذن اتصال Bluetooth لاستخدام ميكروفون السماعة</string>
   <string name="toast_bt_connect_permission_denied">رُفض إذن اتصال Bluetooth؛ أُوقف أولوية السماعة</string>
@@ -421,15 +439,10 @@
   <string name="feature_duck_media_on_record_off_desc">لا يطلب التطبيق من التطبيقات الأخرى خفض الصوت أو الإيقاف أثناء التسجيل، فقد يلتقط الميكروفون صوت الوسائط.</string>
   <string name="feature_duck_media_on_record_on_desc">أثناء التسجيل، يطلب التطبيق من التطبيقات الأخرى خفض الصوت مؤقتاً أو الإيقاف لتقليل تداخل الوسائط. النتيجة تعتمد على النظام وتطبيق الوسائط.</string>
 
-  <!-- Offline denoise -->
   <string name="feature_auto_cancel_empty_audio_input_off_desc">تُرسل طلبات التعرّف غير المباشر حتى عند عدم اكتشاف كلام في التسجيل.</string>
   <string name="feature_auto_cancel_empty_audio_input_on_desc">قبل إرسال تسجيل مكتمل، يفحصه التطبيق على جهازك. إن لم يحتوِ كلاماً، يُتجاهل بدل إرساله لمزود التعرّف.</string>
   <string name="feature_auto_filter_silent_audio_segments_off_desc">يستخدم التعرّف غير المباشر التسجيل الأصلي، بما فيه التوقفات الصامتة.</string>
   <string name="feature_auto_filter_silent_audio_segments_on_desc">قبل التعرّف، يزيل التطبيق الأجزاء الصامتة من التسجيل المكتمل على جهازك. يقصّر الصوت وقد يقلّل وقت الرفع.</string>
-
-  <!-- Offline denoise -->
-  <string name="feature_offline_denoise_off_desc">يُستخدم الصوت الخام دون إزالة ضوضاء قائمة على نموذج.</string>
-  <string name="feature_offline_denoise_on_desc">يطبّق إزالة ضوضاء قائمة على نموذج قبل الرفع غير المباشر أو التعرّف دون اتصال. تحسّن محدود للكلام منخفض الصوت.</string>
 
   <!-- Upload audio compression -->
   <string name="feature_upload_audio_compression_off_desc">تُرفع التسجيلات المكتملة بصيغتها الأصلية غير المضغوطة. يستخدم الرفع بيانات أكثر، دون ضغط إضافي مسبقاً.</string>

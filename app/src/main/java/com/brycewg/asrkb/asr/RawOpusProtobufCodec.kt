@@ -420,8 +420,10 @@ internal fun launchStreamingMicCapture(
     )
     val vadInputLeveler = VadInputLevelerBranch(sampleRate = sampleRate)
 
+    val pcmCaptureEnd = PcmCaptureEnd()
+
     try {
-        audioManager.startCapture().collect { audioChunk ->
+        audioManager.startCapture(pcmCaptureEnd).collect { audioChunk ->
             if (!isActive || !isRunning()) return@collect
 
             val leveled = vadInputLeveler.process(audioChunk)

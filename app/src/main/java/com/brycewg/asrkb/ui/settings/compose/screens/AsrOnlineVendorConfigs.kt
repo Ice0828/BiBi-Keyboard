@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.asr.AsrVendor
 import com.brycewg.asrkb.asr.GeminiAsrMode
+import com.brycewg.asrkb.asr.TencentAsrCategory
 import com.brycewg.asrkb.asr.TencentAsrModelCatalog
 import com.brycewg.asrkb.asr.cohereSupportedLanguageCodes
 import com.brycewg.asrkb.asr.normalizeCohereLanguageForModel
@@ -34,6 +35,7 @@ import com.brycewg.asrkb.store.isOpenAiCustomTranscriptionsEndpoint
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsActionButton
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsActionButtonRow
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
+import com.brycewg.asrkb.ui.settings.compose.core.SettingsLayoutMetrics
 import com.brycewg.asrkb.ui.settings.compose.model.DropdownOption
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -186,17 +188,12 @@ internal fun CurrentAsrVendorConfig(
     when (selectedVendor) {
         AsrVendor.SiliconFlow -> {
             var itemIndex = primaryIndexOffset
-            val itemCount = primaryGroupCount ?: currentOnlineAsrPrimaryItemCount(
-                selectedVendor = selectedVendor,
-                openAiProviders = openAiProviders,
-                openAiUsePrompt = openAiUsePrompt,
-                openAiUseCompletions = openAiUseCompletions
-            )
+            val itemCount = primaryGroupCount ?: if (sfFreeAsrEnabled) 4 else 5
             AsrSwitchPreference(
                 id = "sf_free_asr_enabled",
                 titleRes = R.string.label_sf_free_enabled,
                 checked = sfFreeAsrEnabled,
-                index = itemIndex,
+                index = itemIndex++,
                 count = itemCount,
                 onCheckedChange = onSfFreeAsrEnabledChange
             )
@@ -205,6 +202,8 @@ internal fun CurrentAsrVendorConfig(
                     titleRes = R.string.label_sf_model_select,
                     value = sfFreeAsrModel.ifBlank { Prefs.DEFAULT_SF_FREE_ASR_MODEL },
                     uiMode = uiMode,
+                    index = itemIndex++,
+                    count = itemCount,
                     onClick = onChooseSfFreeAsrModel
                 )
             } else {
@@ -214,20 +213,28 @@ internal fun CurrentAsrVendorConfig(
                     onValueChange = onSfApiKeyChange,
                     label = stringResource(R.string.label_sf_api_key),
                     password = true,
-                    index = 0,
-                    count = 2
+                    index = itemIndex++,
+                    count = itemCount
                 )
                 AsrValuePreference(
                     titleRes = R.string.label_sf_model_select,
                     value = sfModel.ifBlank { Prefs.DEFAULT_SF_MODEL },
                     uiMode = uiMode,
-                    index = 1,
-                    count = 2,
+                    index = itemIndex++,
+                    count = itemCount,
                     onClick = onChooseSfModel
                 )
             }
-            AsrBodyText(uiMode = uiMode, textRes = R.string.sf_free_description)
-            SiliconFlowPoweredByImage()
+            AsrBodyText(
+                uiMode = uiMode,
+                textRes = R.string.sf_free_description,
+                index = itemIndex++,
+                count = itemCount
+            )
+            SiliconFlowPoweredByImage(
+                index = itemIndex,
+                count = itemCount
+            )
         }
 
         AsrVendor.ElevenLabs -> {
@@ -265,7 +272,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(ELEVEN_ASR_GUIDE_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "elevenlabs")) }
             )
         }
 
@@ -302,7 +309,13 @@ internal fun CurrentAsrVendorConfig(
                     uiMode = uiMode,
                     value = stepAudioEndpoint,
                     onValueChange = onStepAudioEndpointChange,
-                    label = stringResource(R.string.label_stepaudio_endpoint),
+                    label = stringResource(
+                        if (!stepAudioCustomModelVisible && stepAudioModel == Prefs.STEPAUDIO_ASR_MODEL_STREAM) {
+                            R.string.label_stepaudio_stream_endpoint
+                        } else {
+                            R.string.label_stepaudio_endpoint
+                        }
+                    ),
                     index = itemIndex++,
                     count = itemCount
                 )
@@ -357,13 +370,13 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(STEPAUDIO_KEY_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "stepaudio")) }
             )
         }
 
         AsrVendor.Zhipu -> {
             var itemIndex = primaryIndexOffset
-            val itemCount = primaryGroupCount ?: 2
+            val itemCount = primaryGroupCount ?: 3
             AsrTextField(
                 uiMode = uiMode,
                 value = zhipuApiKey,
@@ -380,12 +393,17 @@ internal fun CurrentAsrVendorConfig(
                 valueRange = 0f..1f,
                 steps = 19,
                 uiMode = uiMode,
-                index = itemIndex,
+                index = itemIndex++,
                 count = itemCount,
                 onValueChange = onZhipuTemperatureChange,
                 onValueChangeFinished = { onZhipuTemperatureFinished() }
             )
-            AsrBodyText(uiMode = uiMode, textRes = R.string.zhipu_temperature_hint)
+            AsrBodyText(
+                uiMode = uiMode,
+                textRes = R.string.zhipu_temperature_hint,
+                index = itemIndex,
+                count = itemCount
+            )
         }
 
         AsrVendor.DeepSeek -> {
@@ -404,7 +422,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = primaryIndexOffset + 1,
                 count = itemCount,
-                onClick = { onOpenGuide("https://platform.deepseek.com/api_keys") }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "deepseek-asr")) }
             )
         }
 
@@ -472,7 +490,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(COHERE_DASHBOARD_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "cohere")) }
             )
         }
 
@@ -561,7 +579,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(GEMINI_ASR_GUIDE_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "gemini")) }
             )
         }
 
@@ -587,7 +605,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(OPENROUTER_KEY_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "openrouter")) }
             )
         }
 
@@ -677,7 +695,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(mimoGuideUrl(mimoEndpointPreset)) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "mimo-xiaomi")) }
             )
         }
 
@@ -707,7 +725,7 @@ internal fun CurrentAsrVendorConfig(
                 onPromptChange = onOpenAiPromptChange,
                 language = openAiLanguage,
                 onLanguageChange = onOpenAiLanguageChange,
-                onOpenGuide = { onOpenGuide(OPENAI_ASR_GUIDE_URL) },
+                onOpenGuide = { onOpenGuide(AsrGuideDocs.section(context, "openai-compatible-endpoints")) },
                 primaryIndexOffset = primaryIndexOffset,
                 primaryGroupCount = primaryGroupCount
             )
@@ -726,7 +744,7 @@ internal fun CurrentAsrVendorConfig(
                 onChooseLanguages = onChooseSonioxLanguages,
                 languageStrict = sonioxLanguageStrict,
                 onLanguageStrictChange = onSonioxLanguageStrictChange,
-                onOpenGuide = { onOpenGuide(SONIOX_ASR_GUIDE_URL) },
+                onOpenGuide = { onOpenGuide(AsrGuideDocs.section(context, "soniox")) },
                 primaryIndexOffset = primaryIndexOffset,
                 primaryGroupCount = primaryGroupCount
             )
@@ -748,7 +766,7 @@ internal fun CurrentAsrVendorConfig(
                 categoryId = tencentEngineCategory,
                 modelId = tencentEngineType
             )
-            val itemCount = primaryGroupCount ?: tencentPrimaryItemCount(selection.streaming)
+            val itemCount = primaryGroupCount ?: tencentPrimaryItemCount(selection.category)
             AsrTextField(
                 uiMode = uiMode,
                 value = tencentAppId,
@@ -787,17 +805,18 @@ internal fun CurrentAsrVendorConfig(
                 count = itemCount,
                 onClick = onChooseTencentEngineCategory
             )
-            AsrValuePreference(
-                titleRes = R.string.label_tencent_engine_language,
-                value = modelLabel,
-                uiMode = uiMode,
-                highlightId = "tencent_engine_model",
-                index = itemIndex++,
-                count = itemCount,
-                onClick = onChooseTencentModel
-            )
-            // VAD 仅对 WebSocket 流式识别生效，录音文件类不展示该开关。
-            if (selection.streaming) {
+            if (selection.category != TencentAsrCategory.HyStream) {
+                AsrValuePreference(
+                    titleRes = R.string.label_tencent_engine_language,
+                    value = modelLabel,
+                    uiMode = uiMode,
+                    highlightId = "tencent_engine_model",
+                    index = itemIndex++,
+                    count = itemCount,
+                    onClick = onChooseTencentModel
+                )
+            }
+            if (selection.category.supportsServerVad) {
                 AsrSwitchPreference(
                     id = "tencent_vad_enabled",
                     titleRes = R.string.label_tencent_vad_enabled,
@@ -812,7 +831,7 @@ internal fun CurrentAsrVendorConfig(
                 titleRes = R.string.btn_get_api_key_guide,
                 index = itemIndex,
                 count = itemCount,
-                onClick = { onOpenGuide(TENCENT_KEY_GUIDE_URL) }
+                onClick = { onOpenGuide(AsrGuideDocs.section(context, "tencent-cloud-asr")) }
             )
         }
 
@@ -1027,7 +1046,12 @@ private fun OpenAiAsrConfig(
         DropdownOption(profile.id, openAiProfileDisplayName(context, profile))
     }
     var itemIndex = primaryIndexOffset
-    val itemCount = primaryGroupCount ?: openAiAsrPrimaryItemCount(profiles, usePrompt, useCompletions)
+    val showCustomWavHint = !useCompletions && isOpenAiCustomTranscriptionsEndpoint(endpoint)
+    val itemCount = primaryGroupCount ?: (
+        openAiAsrPrimaryItemCount(profiles, usePrompt, useCompletions) +
+            1 +
+            (if (showCustomWavHint) 1 else 0)
+        )
     if (profileOptions.isNotEmpty()) {
         AsrDropdownPreference(
             titleRes = R.string.label_openai_choose_profile,
@@ -1054,10 +1078,14 @@ private fun OpenAiAsrConfig(
         index = itemIndex++,
         count = itemCount
     )
-    if (!useCompletions && isOpenAiCustomTranscriptionsEndpoint(endpoint)) {
+    if (showCustomWavHint) {
         AsrBodyText(
             uiMode = uiMode,
-            textRes = R.string.hint_openai_custom_endpoint_wav_upload
+            textRes = R.string.hint_openai_custom_endpoint_wav_upload,
+            index = itemIndex++,
+            count = itemCount,
+            topPadding = SettingsLayoutMetrics.TextFieldVerticalPadding,
+            bottomPadding = SettingsLayoutMetrics.TextFieldVerticalPadding
         )
     }
     AsrTextField(
@@ -1128,11 +1156,15 @@ private fun OpenAiAsrConfig(
     AsrActionPreference(
         id = "openai_get_key_guide",
         titleRes = R.string.btn_get_api_key_guide,
-        index = itemIndex,
+        index = itemIndex++,
         count = itemCount,
         onClick = onOpenGuide
     )
-    SettingsActionButtonRow(uiMode = uiMode) {
+    SettingsActionButtonRow(
+        uiMode = uiMode,
+        index = itemIndex,
+        count = itemCount
+    ) {
         SettingsActionButton(
             uiMode = uiMode,
             text = stringResource(R.string.btn_openai_add_profile),
@@ -1241,8 +1273,11 @@ private fun SonioxAsrConfig(
     )
 }
 
-internal fun tencentPrimaryItemCount(streaming: Boolean): Int = // 3 个密钥输入 + 引擎大类 + 模型/语言 + 获取密钥入口；流式识别额外多一个 VAD 开关。
-    3 + 2 + (if (streaming) 1 else 0) + 1
+internal fun tencentPrimaryItemCount(category: TencentAsrCategory): Int {
+    val languageRow = if (category == TencentAsrCategory.HyStream) 0 else 1
+    val vadRow = if (category.supportsServerVad) 1 else 0
+    return 5 + languageRow + vadRow
+}
 
 internal fun currentOnlineAsrPrimaryItemCount(
     selectedVendor: AsrVendor,
@@ -1255,13 +1290,13 @@ internal fun currentOnlineAsrPrimaryItemCount(
     stepAudioCustomModelVisible: Boolean = false,
     cohereCustomModelVisible: Boolean = false
 ): Int = when (selectedVendor) {
-    AsrVendor.SiliconFlow -> 1
+    AsrVendor.SiliconFlow -> 4
     AsrVendor.ElevenLabs -> 4
     AsrVendor.StepAudio -> stepAudioPrimaryItemCount(
         customEndpointVisible = stepAudioCustomEndpointVisible,
         customModelVisible = stepAudioCustomModelVisible
     )
-    AsrVendor.Zhipu -> 2
+    AsrVendor.Zhipu -> 3
     AsrVendor.DeepSeek -> 2
     AsrVendor.Cohere -> coherePrimaryItemCount(cohereCustomModelVisible)
     AsrVendor.Gemini -> 6
@@ -1276,7 +1311,7 @@ internal fun currentOnlineAsrPrimaryItemCount(
         openAiUseCompletions
     )
     AsrVendor.Soniox -> 6
-    AsrVendor.Tencent -> tencentPrimaryItemCount(streaming = true)
+    AsrVendor.Tencent -> tencentPrimaryItemCount(TencentAsrModelCatalog.DEFAULT_CATEGORY)
     AsrVendor.DoubaoIme,
     AsrVendor.WeType -> 1
     else -> 0
@@ -1300,18 +1335,6 @@ private fun mimoPrimaryItemCount(
 ): Int = 5 + (if (customEndpointVisible) 1 else 0) + (if (promptVisible) 2 else 0)
 
 private fun stepAudioPrimaryItemCount(customEndpointVisible: Boolean, customModelVisible: Boolean): Int = 6 + (if (customEndpointVisible) 1 else 0) + (if (customModelVisible) 1 else 0)
-
-private fun mimoGuideUrl(endpointPreset: String): String = if (
-    endpointPreset == Prefs.MIMO_ENDPOINT_PRESET_PAYGO ||
-    endpointPreset == Prefs.MIMO_ENDPOINT_PRESET_CUSTOM
-) {
-    MIMO_PAYGO_GUIDE_URL
-} else {
-    MIMO_TP_GUIDE_URL
-}
-
-internal const val MIMO_TP_GUIDE_URL = "https://platform.xiaomimimo.com/console/plan-manage"
-internal const val MIMO_PAYGO_GUIDE_URL = "https://platform.xiaomimimo.com/console/api-keys"
 
 internal fun elevenLanguageOptions(context: Context): List<OnlineVendorChoice> = listOf(
     OnlineVendorChoice("", context.getString(R.string.eleven_lang_auto)),
@@ -1354,6 +1377,7 @@ internal fun stepAudioModelOptions(context: Context): List<OnlineVendorChoice> =
         when (model) {
             Prefs.DEFAULT_STEPAUDIO_ASR_MODEL -> context.getString(R.string.stepaudio_model_25_asr)
             Prefs.STEPAUDIO_ASR_MODEL_MAX -> context.getString(R.string.stepaudio_model_3_asr_max)
+            Prefs.STEPAUDIO_ASR_MODEL_STREAM -> context.getString(R.string.stepaudio_model_stream)
             else -> model
         }
     )
@@ -1423,19 +1447,8 @@ internal data class OnlineVendorChoice(
     val label: String
 )
 
-private const val OPENAI_ASR_GUIDE_URL =
-    "https://bibidocs.brycewg.com/getting-started/asr-providers.html#openai-%E5%85%BC%E5%AE%B9%E6%8E%A5%E5%8F%A3"
-private const val SONIOX_ASR_GUIDE_URL =
-    "https://bibidocs.brycewg.com/getting-started/asr-providers.html#soniox"
-private const val GEMINI_ASR_GUIDE_URL =
-    "https://bibidocs.brycewg.com/getting-started/asr-providers.html#gemini"
-private const val ELEVEN_ASR_GUIDE_URL =
-    "https://bibidocs.brycewg.com/getting-started/asr-providers.html#elevenlabs"
 private const val COHERE_DASHBOARD_URL = "https://dashboard.cohere.com/api-keys"
 internal const val COHERE_CUSTOM_MODEL_OPTION_ID = "__custom__"
-private const val OPENROUTER_KEY_URL = "https://openrouter.ai/settings/keys"
-private const val STEPAUDIO_KEY_URL = "https://platform.stepfun.com"
-private const val TENCENT_KEY_GUIDE_URL = "https://console.cloud.tencent.com/cam/capi"
 
 private fun openAiProfileDisplayName(
     context: Context,

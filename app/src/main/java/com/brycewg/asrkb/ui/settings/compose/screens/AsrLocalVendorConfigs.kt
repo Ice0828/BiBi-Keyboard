@@ -26,6 +26,7 @@ import com.brycewg.asrkb.ui.settings.asr.AsrSettingsViewModel
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsActionButton
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsActionButtonRow
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
+import com.brycewg.asrkb.ui.settings.compose.core.SettingsLayoutMetrics
 import com.brycewg.asrkb.ui.settings.compose.model.DropdownOption
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -815,7 +816,7 @@ private fun AsrLocalDivider(uiMode: BibiUiMode) {
     Spacer(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = SettingsLayoutMetrics.ComponentSpacing, vertical = 8.dp)
             .height(1.dp)
             .background(color)
     )
@@ -954,7 +955,7 @@ private fun funAsrLanguageOptions(context: Context, variant: String): List<Dropd
     )
 }
 
-private fun keepAliveOptions(context: Context): List<DropdownOption> = listOf(
+internal fun keepAliveOptions(context: Context): List<DropdownOption> = listOf(
     DropdownOption("0", context.getString(R.string.sv_keep_alive_immediate)),
     DropdownOption("5", context.getString(R.string.sv_keep_alive_5m)),
     DropdownOption("15", context.getString(R.string.sv_keep_alive_15m)),

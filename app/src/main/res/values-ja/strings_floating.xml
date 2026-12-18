@@ -12,10 +12,41 @@
     <string name="section_floating_recording_shared">共通の録音設定</string>
     <string name="toast_need_recording_overlay_perm">録音中の画面アニメーションには、他のアプリの上に表示する権限が必要です。</string>
     <string name="section_floating_compat">高度な機能</string>
+    <string name="label_floating_write_compatibility_apps">互換入力の許可リスト</string>
+    <string name="desc_floating_write_compatibility_apps">一部のアプリでテキストを挿入できない、文字が混ざる、書式が崩れるといった問題を解消します。リスト内のアプリではリアルタイムプレビューを表示せず、互換モードで確定結果のみを挿入します。</string>
+    <string name="floating_write_compatibility_no_apps">選択できるアプリがありません</string>
+    <string name="hint_floating_write_compatibility_search">アプリ名またはパッケージ名で検索</string>
+    <string name="floating_write_compatibility_no_matches">一致するアプリはありません</string>
     <string name="section_floating_keep_alive">バックグラウンド保活</string>
     <string name="label_floating_only_when_ime_visible">キーボード表示時のみフローティングボールを表示する</string>
-    <string name="label_floating_hold_to_record">フローティングボールを長押しして録音</string>
-    <string name="label_floating_direct_drag">直接ドラッグでフローティングボールを移動</string>
+    <string name="label_floating_hold_to_record">録音操作</string>
+    <string name="option_floating_record_gesture_tap">タップ</string>
+    <string name="option_floating_record_gesture_hold">長押し</string>
+    <string name="label_floating_direct_drag">移動操作</string>
+    <string name="label_floating_ai_edit_gesture">AI 編集操作</string>
+    <string name="option_floating_edit_menu_item">メニューボタンで起動</string>
+    <string name="floating_gesture_used_by_edit">AI 編集に割り当て済み</string>
+    <string name="floating_ai_edit_started">AI 編集モードを開始しました</string>
+    <string name="floating_ai_edit_manual_replace">AI 編集結果をコピーしました。元のテキストを選択して貼り付けてください。</string>
+    <string name="label_floating_menu_editor">フローティングボールのメニューを編集</string>
+    <string name="floating_menu_drag_item">%1$s をドラッグして並べ替え</string>
+    <string name="floating_menu_move_up">上に移動</string>
+    <string name="floating_menu_move_down">下に移動</string>
+    <string name="floating_menu_required_trigger">この機能の唯一の起動方法</string>
+    <string name="label_floating_menu_gestures">メニュー操作</string>
+    <string name="option_floating_gesture_double_tap">ダブルタップ</string>
+    <string name="option_floating_gesture_swipe">そのままスワイプ</string>
+    <string name="option_floating_gesture_hold_swipe">長押ししてスワイプ</string>
+    <string name="option_floating_move_drag">そのままドラッグ</string>
+    <string name="option_floating_move_hold_drag">長押ししてドラッグ</string>
+    <string name="option_floating_move_double_tap">ダブルタップで移動モードに入る</string>
+    <string name="option_floating_move_menu_item">メニューの移動ボタン</string>
+    <string name="floating_gesture_used_by_recording">録音に割り当て済み</string>
+    <string name="floating_gesture_used_by_menu">メニュー表示に割り当て済み</string>
+    <string name="floating_gesture_used_by_move">ボールの移動に割り当て済み</string>
+    <string name="floating_gesture_keep_one">少なくとも1つの項目を選択してください</string>
+    <string name="desc_floating_double_tap_record">フローティングボールをダブルタップして録音を開始し、もう一度ダブルタップして停止します。</string>
+    <string name="floating_gesture_list_separator">"、"</string>
     <string name="label_floating_recording_screen_anim">録音中に画面アニメーションを表示</string>
     <string name="label_floating_alpha">フローティングボールの透明度</string>
     <string name="label_floating_size">フローティングボールのサイズ</string>
@@ -54,16 +85,8 @@
     <string name="status_floating_ime_bridge_last_failure_mic_permission">直近の失敗：対象キーボードで録音できません。マイク権限を確認してください。（%1$s）</string>
     <string name="status_floating_ime_bridge_last_failure_injection_unsupported">直近の失敗：このキーボードウィンドウは汎用の下部トリガーに対応していません。（%1$s）</string>
     <string name="floating_ime_bridge_sensitive_field">機密入力欄のため挿入をブロックしました。</string>
+    <string name="floating_ime_bridge_sensitive_recording_blocked">機密入力欄では録音を開始できません。</string>
     <string name="floating_ime_bridge_insert_failed">IMEブリッジで挿入できませんでした：%1$s</string>
-    <string name="label_floating_a11y_android13_api">Android 13 の新しい API を使用</string>
-    <string name="label_floating_write_compat">アクセシビリティ書き込み互換性の最適化</string>
-    <string name="desc_floating_write_compat">一部のアプリでは背景テキストが誤認識され、無障害サービス経由でテキストを挿入する際に背景テキストも含まれてしまう場合があります。このモードを有効にすると、対象アプリでフローティングボールを使用する際、「全選択+貼り付け」で不可視文字を挿入し、背景テキストの問題を回避します。</string>
-    <string name="label_floating_write_compat_pkgs">ターゲットパッケージ名（1行に1つ）</string>
-    <string name="hint_floating_write_compat_pkgs">パッケージまたはプレフィックスを入力（例：org.telegram）。末尾の*はプレフィックス一致を意味します（例：org.telegram.*）。</string>
-    <string name="label_floating_write_paste">アクセシビリティ認識結果はクリップボードのみにコピー</string>
-    <string name="desc_floating_write_paste">以下のパッケージにのみ適用：これらのアプリでフローティング音声入力を使用する場合、アクセシビリティAPI経由で挿入する代わりに結果をクリップボードにコピーします。行にallが含まれている場合、グローバルに適用されます。</string>
-    <string name="label_floating_write_paste_pkgs">ターゲットパッケージ（1行に1つ）</string>
-    <string name="hint_floating_write_paste_pkgs">正確なパッケージ名を入力（例：com.tencent.mm）。グローバルに適用するには、allを含む行を1つ追加してください。</string>
     <string name="toast_need_accessibility_perm">この機能をサポートするには、システム設定でアクセシビリティサービスを有効にしてください</string>
     <string name="label_volume_key_recording">音量キーで音声認識を使用する</string>
     <string name="label_volume_key_recording_mode">音量キーの操作</string>
@@ -92,6 +115,7 @@
     <!-- Floating ASR status messages -->
     <string name="floating_asr_error">認識失敗：%1$s</string>
     <string name="floating_asr_copied">クリップボードにコピーしました</string>
+    <string name="floating_asr_paste_manually">クリップボードにコピーしました。手動で貼り付けてください。</string>
     <string name="accessibility_service_description">フローティングボール、音量キー、振って録音のASR結果を現在の入力フィールドに挿入できるようにします。データは収集またはアップロードされません。</string>
 
     <!-- Floating radial menu -->
@@ -104,6 +128,8 @@
     <string name="label_radial_clipboard_pull">クリップボードをプル</string>
     <string name="label_radial_toggle_silence_autostop">無音時自動停止を切り替え</string>
     <string name="label_radial_open_history">ASR履歴</string>
+    <string name="label_radial_enable_compatibility">「%1$s」の互換入力を有効にする</string>
+    <string name="label_radial_disable_compatibility">「%1$s」の互換入力を無効にする</string>
     <string name="label_radial_open_settings">設定</string>
     <string name="label_choose_asr_vendor">ASRプロバイダーを選択</string>
     <string name="toast_move_mode_on">移動モードが有効になりました。ボールをタップして終了します。</string>
@@ -133,13 +159,11 @@
     <string name="feature_floating_only_when_ime_visible_off_desc">キーボードが非表示でもフローティングボールは表示されたままになります。</string>
     <string name="feature_floating_only_when_ime_visible_on_desc">キーボードが非表示のときにフローティングボールが自動的に非表示になり、キーボードが表示されると表示されます。キーボードの状態は、アクセシビリティまたは有効な IME ブリッジで検出できます。</string>
 
-    <!-- フローティングボールの長押し録音 -->
+    <!-- フローティングボールの録音操作 -->
     <string name="feature_floating_hold_to_record_off_desc">フローティングボールをタップして録音を開始し、もう一度タップして停止します。</string>
-    <string name="feature_floating_hold_to_record_on_desc">フローティングボールを長押しして録音を開始し、指を離すと停止します。メニュー表示や移動にはより長いドラッグが必要で、切り替わると今回の録音はキャンセルされます。</string>
+    <string name="feature_floating_hold_to_record_on_desc">フローティングボールを長押しして録音を開始し、指を離すと停止します。</string>
 
     <!-- 直接ドラッグ移動 -->
-    <string name="feature_floating_direct_drag_off_desc">移動するには長押しで移動モードに入るか、メニューから移動を選ぶ必要があります。</string>
-    <string name="feature_floating_direct_drag_on_desc">フローティングボールを直接ドラッグして移動できます。</string>
 
     <!-- 録音中の全画面アニメーション -->
     <string name="feature_floating_recording_screen_anim_off_desc">フローティングボール、音量キー、振って録音のいずれでも画面アニメーションを表示しません。</string>
@@ -164,14 +188,8 @@
     <string name="feature_floating_ime_bridge_on_desc">互換のある LSPosed/LSPatch モジュールが提供する IME 表示、テキスト挿入、録音、クリップボード機能をクライアント側で有効にします。モジュール自身の設定と状態には影響しません。</string>
     <string name="feature_ime_bridge_pcm_recording_off_desc">ブリッジで認識結果を入力できますが、他社製キーボード内での長押し録音は利用できません。</string>
     <string name="feature_ime_bridge_pcm_recording_on_desc">対応する他社製キーボード内で長押し録音し、BiBi Keyboard に認識させられます。録音に失敗しても、フローティングボールや本アプリのマイクには自動で切り替わりません。</string>
-    <string name="feature_floating_a11y_android13_api_off_desc">認識結果は従来のアクセシビリティ API で書き込み、ストリーミングプレビューも利用できます。書き込み互換性の最適化と組み合わせて、一般的なアプリや旧システム向けです。</string>
-    <string name="feature_floating_a11y_android13_api_on_desc">Android 13 以降では、新しいアクセシビリティ API で認識結果を優先的に挿入します。ターミナルやエディタなどの特殊な場面でより安定します。書き込み互換性の最適化は自動的に無効になり、ストリーミングプレビューもオフになります。</string>
-    <string name="feature_floating_write_compat_off_desc">認識結果を入力欄へ直接入力します。ほとんどのアプリで利用できます。</string>
-    <string name="feature_floating_write_compat_on_desc">指定した対応アプリでは、入力欄の内容を選択してから結果を貼り付け、ヒント文字の混入を防ぎます。クリップボードを一時使用し、完了後に元の内容の復元を試みます。</string>
 
     <!-- フローティング書き込み貼り付け -->
-    <string name="feature_floating_write_paste_off_desc">認識結果を現在の入力欄へ自動入力します。</string>
-    <string name="feature_floating_write_paste_on_desc">指定したアプリでは、認識結果をクリップボードへコピーするだけで自動入力しません。自分で貼り付ける必要があります。</string>
 
     <!-- フローティング保活 -->
     <string name="feature_floating_keep_alive_off_desc">バックグラウンドでしばらく動作すると、アプリが停止されやすくなり、フローティングボールや音量キー機能が使えなくなる場合があります。</string>

@@ -124,12 +124,15 @@ internal object PrefsAsrVendorFields {
                 KEY_STEPAUDIO_ENDPOINT_PRESET,
                 default = Prefs.STEPAUDIO_ENDPOINT_PRESET_PAYGO
             ),
+            VendorField.endpoint(KEY_STEPAUDIO_STREAM_ENDPOINT, default = ""),
+            VendorField.boolean(KEY_STEPAUDIO_CUSTOM_MODEL, default = false),
             VendorField.model(KEY_STEPAUDIO_MODEL, required = true, default = Prefs.DEFAULT_STEPAUDIO_ASR_MODEL),
             VendorField.language(KEY_STEPAUDIO_LANGUAGE, default = "zh"),
             VendorField.boolean(KEY_STEPAUDIO_USE_ITN, default = true)
         ),
         AsrVendor.Zhipu to listOf(
-            VendorField.credential(KEY_ZHIPU_API_KEY)
+            VendorField.credential(KEY_ZHIPU_API_KEY),
+            VendorField.prompt(KEY_ZHIPU_PROMPT)
         ),
         AsrVendor.DeepSeek to listOf(
             VendorField.credential(KEY_DEEPSEEK_ASR_API_KEY)

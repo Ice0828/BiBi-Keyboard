@@ -32,8 +32,8 @@ android {
         applicationId = "com.brycewg.asrkb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 182
-        versionName = "4.7.0"
+        versionCode = 183
+        versionName = "4.7.1"
 
         // 默认仅构建 arm64-v8a 以减小包体体积；CI 可通过 -PabiFilters=armeabi-v7a 单独出包。
         ndk {
@@ -51,6 +51,10 @@ android {
         val pbBaseUrl = System.getenv("POCKETBASE_BASE_URL") ?: ""
         resValue("string", "pocketbase_base_url", pbBaseUrl)
     }
+
+    // 桌面/启动页图标资源单独一个 res root：drawable 为各造型前景，mipmap-anydpi-v26 为自适应图标组合，
+    // 均由 scripts/generate_app_icons.py 生成，资源名与 res/drawable 等合并后全局唯一。
+    sourceSets["main"].res.srcDir("src/main/res-app-icons")
 
     signingConfigs {
         create("release") {

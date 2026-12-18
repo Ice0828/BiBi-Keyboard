@@ -46,7 +46,7 @@
   <string name="label_recording_gesture_send">Swipe Right Send</string>
   <string name="label_recording_tap_cancel">Tap to Cancel</string>
   <string name="label_recording_tap_send">Tap to Send</string>
-  <string name="hint_swipe_down_lock">Swipe down to lock recording</string>
+  <string name="hint_swipe_to_lock">Swipe here to lock recording</string>
   <string name="hint_tap_to_stop_recording">Tap to stop recording</string>
 
   <string name="label_ai_edit_default_use_last_asr">Only apply to the last transcript segment</string>
@@ -74,6 +74,21 @@
   <string name="settings_theme_mode_system">Follow system</string>
   <string name="settings_theme_mode_light">Light</string>
   <string name="settings_theme_mode_dark">Dark</string>
+  <string name="settings_app_icon_style">App icon style</string>
+  <string name="settings_app_icon_style_summary">Changes the launcher icon; combined with the background color</string>
+  <string name="settings_app_icon_style_classic">Classic</string>
+  <string name="settings_app_icon_style_rat">Rat</string>
+  <string name="settings_app_icon_style_ox">Ox</string>
+  <string name="settings_app_icon_style_tiger">Tiger</string>
+  <string name="settings_app_icon_style_rabbit">Rabbit</string>
+  <string name="settings_app_icon_style_dragon">Dragon</string>
+  <string name="settings_app_icon_style_snake">Snake</string>
+  <string name="settings_app_icon_style_horse">Horse</string>
+  <string name="settings_app_icon_style_goat">Goat</string>
+  <string name="settings_app_icon_style_monkey">Monkey</string>
+  <string name="settings_app_icon_style_rooster">Rooster</string>
+  <string name="settings_app_icon_style_dog">Dog</string>
+  <string name="settings_app_icon_style_pig">Pig</string>
   <string name="settings_app_icon_color">App icon background</string>
   <string name="settings_app_icon_color_summary">Select a color that does not follow the system dark mode</string>
   <string name="settings_app_icon_color_system">System</string>
@@ -224,6 +239,12 @@
   <string name="keyboard_layout_import_failed">Invalid layout JSON</string>
   <string name="keyboard_layout_export_copied">Layout JSON copied</string>
   <string name="keyboard_layout_save_success">Layout saved</string>
+  <string name="keyboard_layout_recording_lock">Lock recording</string>
+  <string name="keyboard_layout_outside_grid">Keys outside the grid</string>
+  <string name="keyboard_layout_reposition">Place key on grid</string>
+  <string name="keyboard_layout_choose_size">Choose key size</string>
+  <string name="keyboard_layout_no_space">No available space for this key.</string>
+  <string name="keyboard_layout_mic_fully_covered">Recording buttons completely cover the main keyboard microphone. Move or resize a button to leave part of the microphone accessible.</string>
   <string name="keyboard_layout_error_invalid">Layout has missing, overlapping, or out-of-bounds buttons.</string>
   <string name="keyboard_layout_block_status">Status</string>
   <string name="keyboard_layout_block_ai_info">AI info</string>
@@ -291,7 +312,6 @@
   <string name="label_audio_ducking_on_record">Audio ducking during recording</string>
   <string name="label_auto_cancel_empty_audio_input">Auto discard invalid input</string>
   <string name="label_auto_filter_silent_audio_segments">Auto filter silent parts</string>
-  <string name="label_offline_denoise">Offline denoise for non-streaming ASR</string>
   <string name="label_upload_audio_compression">Compress audio before upload</string>
   <string name="label_headset_mic_priority">Try headset microphone (experimental)</string>
   <!-- External IME linking (AIDL) -->
@@ -321,8 +341,6 @@
   <string name="model_guide_select_prompt">Please select a model type</string>
   <string name="model_guide_downloading">Downloading model, please wait…</string>
   <string name="model_guide_download_complete">Model download complete</string>
-  <string name="model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html</string>
-  <string name="local_model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html#%E6%9C%AC%E5%9C%B0%E6%A8%A1%E5%9E%8B%E9%85%8D%E7%BD%AE%E6%8C%87%E5%8D%97</string>
   <string name="label_return_prev_ime_on_hide">Switch to specified IME when hidden</string>
   <string name="toast_bt_connect_permission_required">Bluetooth connect permission is required to use headset mic</string>
   <string name="toast_bt_connect_permission_denied">Bluetooth connect permission denied; headset priority disabled</string>
@@ -421,15 +439,10 @@
   <string name="feature_duck_media_on_record_off_desc">The app does not ask other apps to lower their volume or pause during recording, so media audio may be picked up by the microphone.</string>
   <string name="feature_duck_media_on_record_on_desc">During recording, the app asks other apps to temporarily lower their volume or pause to reduce media interference. The result depends on the system and the media app.</string>
 
-  <!-- Offline denoise -->
   <string name="feature_auto_cancel_empty_audio_input_off_desc">Non-streaming recognition requests are sent even when the recording contains no detected speech.</string>
   <string name="feature_auto_cancel_empty_audio_input_on_desc">Before sending a completed recording, the app checks it on your device. If it contains no speech, the recording is discarded instead of being sent to the recognition provider.</string>
   <string name="feature_auto_filter_silent_audio_segments_off_desc">Non-streaming recognition uses the original recording, including silent pauses.</string>
   <string name="feature_auto_filter_silent_audio_segments_on_desc">Before recognition, the app removes silent parts of a completed recording on your device. This shortens the audio and can reduce upload time.</string>
-
-  <!-- Offline denoise -->
-  <string name="feature_offline_denoise_off_desc">Raw audio is used without model-based denoise.</string>
-  <string name="feature_offline_denoise_on_desc">Applies model-based denoise before non-streaming upload or offline recognition. Limited improvement for low-volume speech.</string>
 
   <!-- Upload audio compression -->
   <string name="feature_upload_audio_compression_off_desc">Completed recordings are uploaded in their original uncompressed format. Uploads use more data, but no extra compression is performed first.</string>
@@ -505,6 +518,7 @@
   <string name="payment_qr_wechat">WeChat</string>
   <string name="payment_qr_alipay">Alipay</string>
   <string name="payment_qr_save">Save</string>
+  <string name="payment_qr_feedback_email" translatable="false">bibi-pro@brycewg.com</string>
   <string name="payment_qr_email_label">Copy author email</string>
   <string name="payment_qr_email_tap_copy">Tap to copy</string>
   <string name="payment_qr_email_copied">Email copied to clipboard</string>

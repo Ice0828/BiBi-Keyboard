@@ -191,7 +191,19 @@ private fun SettingsRouteContent(
         BibiSettingsRoute.Floating -> FloatingSettingsScreen(
             uiMode = uiState.uiMode,
             onBack = { onPopRoute() },
+            onOpenMenuEditor = { onPushRoute(BibiSettingsRoute.FloatingMenuEditor) },
+            onOpenWriteCompatibility = { onPushRoute(BibiSettingsRoute.FloatingWriteCompatibility) },
             actions = actions
+        )
+
+        BibiSettingsRoute.FloatingWriteCompatibility -> FloatingWriteCompatibilityScreen(
+            uiMode = uiState.uiMode,
+            onBack = { onPopRoute() }
+        )
+
+        BibiSettingsRoute.FloatingMenuEditor -> FloatingMenuEditorScreen(
+            uiMode = uiState.uiMode,
+            onBack = { onPopRoute() }
         )
 
         BibiSettingsRoute.Other -> OtherSettingsScreen(

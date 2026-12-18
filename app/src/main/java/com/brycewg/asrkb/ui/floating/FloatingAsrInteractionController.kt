@@ -14,23 +14,27 @@ import com.brycewg.asrkb.R
 import com.brycewg.asrkb.analytics.AnalyticsManager
 import com.brycewg.asrkb.asr.AsrErrorMessageMapper
 import com.brycewg.asrkb.asr.AsrVendor
+import com.brycewg.asrkb.clipboard.SystemClipboardActor
+import com.brycewg.asrkb.clipboard.SystemClipboardPortFactory
+import com.brycewg.asrkb.store.FloatingBallAction
+import com.brycewg.asrkb.store.FloatingMenuAction
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
+import com.brycewg.asrkb.store.floatingWritePackageNames
 import com.brycewg.asrkb.ui.AsrAccessibilityService
+import com.brycewg.asrkb.ui.AsrAccessibilityService.EditTarget
 import com.brycewg.asrkb.ui.AsrVendorUi
 import com.brycewg.asrkb.ui.SettingsHostActivity
 import com.brycewg.asrkb.ui.floatingball.AsrSessionManager
 import com.brycewg.asrkb.ui.floatingball.FloatingBallHoldAccessibilityPromptTracker
 import com.brycewg.asrkb.ui.floatingball.FloatingBallHoldPressAction
 import com.brycewg.asrkb.ui.floatingball.FloatingBallHoldRecordingTracker
-import com.brycewg.asrkb.ui.floatingball.FloatingBallRecordingTapAction
 import com.brycewg.asrkb.ui.floatingball.FloatingBallState
 import com.brycewg.asrkb.ui.floatingball.FloatingBallStateMachine
 import com.brycewg.asrkb.ui.floatingball.FloatingBallTouchHandler
 import com.brycewg.asrkb.ui.floatingball.FloatingBallViewManager
 import com.brycewg.asrkb.ui.floatingball.FloatingMenuHelper
 import com.brycewg.asrkb.ui.floatingball.resolveFloatingBallHoldPressAction
-import com.brycewg.asrkb.ui.floatingball.resolveFloatingBallRecordingTapAction
 import com.brycewg.asrkb.util.HapticFeedbackHelper
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
@@ -79,10 +83,12 @@ internal class FloatingAsrInteractionController(
     private var recordingStatusActive: Boolean = false
     private var recordingFeedbackReleaseRunnable: Runnable? = null
     private var recordingFeedbackStartRecordingRunnable: Runnable? = null
+    private var pendingEditTarget: EditTarget? = null
     private var recordingFeedbackTrack: android.media.AudioTrack? = null
     private val recordingStopFeedbackRunnable = Runnable {
         playRecordingFeedback(starting = false)
     }
+    private var holdRecordingGestureActive = false
     private val holdRecordingTracker = FloatingBallHoldRecordingTracker()
     private val holdAccessibilityPromptTracker = FloatingBallHoldAccessibilityPromptTracker()
     private var pendingAmplitude: Float? = null
@@ -176,7 +182,8 @@ internal class FloatingAsrInteractionController(
 
     private fun startRecording(
         fromVolumeKey: Boolean = false,
-        fromShake: Boolean = false
+        fromShake: Boolean = false,
+        editTarget: EditTarget? = null
     ): Boolean {
         if (stateMachine.isRecording ||
             stateMachine.isProcessing ||
@@ -189,16 +196,37 @@ internal class FloatingAsrInteractionController(
 
         if (!canStartRecording()) return false
 
+        val useA11yCompatibility = if (editTarget == null && isImeBridgeEnabled()) {
+            false
+        } else {
+            val foregroundPackage = if (editTarget != null) {
+                editTarget.packageName
+            } else {
+                AsrAccessibilityService.getForegroundAppPackage()
+            }
+            foregroundPackage in floatingWritePackageNames(prefs.floatingWriteCompatibilityPackages)
+        }
         handler.removeCallbacks(recordingStopFeedbackRunnable)
+        if (editTarget != null) {
+            showToast(context.getString(R.string.floating_ai_edit_started))
+        }
         // 先播开始音再开麦，避免提示音被录入或被音频焦点截断。
         playRecordingFeedback(starting = true) {
-            beginRecording(fromVolumeKey, fromShake)
+            pendingEditTarget = null
+            beginRecording(fromVolumeKey, fromShake, useA11yCompatibility, editTarget)
         }
+        if (recordingFeedbackStartRecordingRunnable != null) pendingEditTarget = editTarget
         return true
     }
 
-    private fun beginRecording(fromVolumeKey: Boolean, fromShake: Boolean) {
+    private fun beginRecording(
+        fromVolumeKey: Boolean,
+        fromShake: Boolean,
+        useA11yCompatibility: Boolean,
+        editTarget: EditTarget?
+    ) {
         if (!startRecordingForeground()) {
+            editTarget?.release()
             Log.w(tag, "Failed to enter microphone foreground state")
             logRecordingStartPath(
                 event = "microphone_fgs_start_failed",
@@ -217,7 +245,7 @@ internal class FloatingAsrInteractionController(
             success = true
         )
 
-        startAsrRecording(fromVolumeKey = fromVolumeKey, fromShake = fromShake)
+        startAsrRecording(fromVolumeKey, fromShake, useA11yCompatibility, editTarget)
     }
 
     private fun canStartRecording(): Boolean {
@@ -236,7 +264,12 @@ internal class FloatingAsrInteractionController(
         return true
     }
 
-    private fun startAsrRecording(fromVolumeKey: Boolean, fromShake: Boolean): Boolean {
+    private fun startAsrRecording(
+        fromVolumeKey: Boolean,
+        fromShake: Boolean,
+        useA11yCompatibility: Boolean,
+        editTarget: EditTarget?
+    ): Boolean {
         // 开始录音前切换为激活态图标
         try {
             viewManager.getBallView()?.findViewById<android.widget.ImageView>(R.id.ballIcon)
@@ -254,9 +287,10 @@ internal class FloatingAsrInteractionController(
             success = true
         )
         try {
-            asrSessionManager.startRecording()
+            asrSessionManager.startRecording(useA11yCompatibility, editTarget)
         } catch (t: Throwable) {
             Log.e(tag, "Failed to start ASR recording", t)
+            if (editTarget != null) asrSessionManager.cancelSession()
             volumeKeySessionActive = false
             shakeSessionActive = false
             stopRecordingForeground()
@@ -485,6 +519,8 @@ internal class FloatingAsrInteractionController(
     private fun cancelRecordingFeedbackStartRecording() {
         recordingFeedbackStartRecordingRunnable?.let { handler.removeCallbacks(it) }
         recordingFeedbackStartRecordingRunnable = null
+        pendingEditTarget?.release()
+        pendingEditTarget = null
     }
 
     private fun releaseRecordingFeedbackTrack() {
@@ -689,7 +725,9 @@ internal class FloatingAsrInteractionController(
             state is FloatingBallState.Recording
         ) {
             recordingStatusActive = true
-            showRecordingStatusToast(R.string.toast_volume_key_recording_started)
+            if (!asrSessionManager.isAiEditActive) {
+                showRecordingStatusToast(R.string.toast_volume_key_recording_started)
+            }
         } else if (recordingStatusActive &&
             state !is FloatingBallState.Recording &&
             !recordingActive
@@ -700,7 +738,7 @@ internal class FloatingAsrInteractionController(
             handler.post(recordingStopFeedbackRunnable)
         }
         holdRecordingTracker.onRecordingActivityChanged(recordingActive)
-        if (state is FloatingBallState.Recording && touchActiveGuard && isHoldToRecordEnabled()) {
+        if (state is FloatingBallState.Recording && holdRecordingGestureActive) {
             holdRecordingTracker.markStartResult(started = true, isRecordingActive = true)
         }
         if (state !is FloatingBallState.Recording && !recordingActive) {
@@ -737,6 +775,15 @@ internal class FloatingAsrInteractionController(
                 persistFloatingCommit(text)
             }
             if (success) {
+                schedulePostCommitPartialHide()
+            }
+        }
+    }
+
+    override fun onAiEditCompleted(success: Boolean) {
+        if (success) {
+            handler.post {
+                viewManager.showCompletionTick()
                 schedulePostCommitPartialHide()
             }
         }
@@ -889,78 +936,63 @@ internal class FloatingAsrInteractionController(
 
     // ==================== FloatingBallTouchHandler.TouchEventListener ====================
 
-    override fun onSingleTap() {
-        if (recordingFeedbackStartRecordingRunnable != null) {
-            cancelRecordingFeedbackStartRecording()
-            return
-        }
+    override fun onDiscreteGesture(action: FloatingBallAction?) {
         cancelEdgeHandleAutoHide()
-        val imeVisible = isImeVisible()
-
-        if (stateMachine.isMoveMode) {
-            stateMachine.transitionTo(FloatingBallState.Idle)
-            viewManager.getBallView()?.let {
-                try {
-                    viewManager.animateSnapToEdge(it) {
-                        try {
-                            if (!prefs.floatingSwitcherOnlyWhenImeVisible && !imeVisible) {
-                                viewManager.animateHideToEdgePartialIfNeeded()
-                            }
-                        } catch (e: Throwable) {
-                            Log.w(tag, "Failed to partial hide after exit move mode", e)
-                        }
-                    }
-                } catch (e: Throwable) {
-                    Log.e(tag, "Failed to animate snap, falling back", e)
-                    viewManager.snapToEdge(it)
-                    try {
-                        if (!prefs.floatingSwitcherOnlyWhenImeVisible && !imeVisible) {
-                            viewManager.animateHideToEdgePartialIfNeeded()
-                        }
-                    } catch (ex: Throwable) {
-                        Log.w(tag, "Failed to partial hide after fallback snap", ex)
-                    }
+        when (action) {
+            FloatingBallAction.Record -> when {
+                !allowsDictationGesture() -> Unit
+                recordingFeedbackStartRecordingRunnable != null -> cancelRecordingFeedbackStartRecording()
+                stateMachine.isRecording -> stopRecording()
+                stateMachine.isProcessing -> cancelCurrentSession()
+                !revealEdgeHandleIfNeeded() -> {
+                    startRecordingFromBall()
                 }
             }
-            hideRadialMenu()
-            hideVendorMenu()
-            return
-        }
-
-        if (stateMachine.isRecording) {
-            if (resolveFloatingBallRecordingTapAction(
-                    isRecording = true,
-                    holdToRecordEnabled = isHoldToRecordEnabled()
-                ) == FloatingBallRecordingTapAction.StopRecording
-            ) {
-                stopRecording()
-            }
-            return
-        }
-
-        if (stateMachine.isProcessing) {
-            cancelCurrentSession()
-            return
-        }
-
-        if (revealEdgeHandleIfNeeded()) return
-        when (
-            resolveFloatingBallRecordingTapAction(
-                isRecording = false,
-                holdToRecordEnabled = isHoldToRecordEnabled()
-            )
-        ) {
-            FloatingBallRecordingTapAction.StartRecording -> startRecordingFromBall()
-            FloatingBallRecordingTapAction.StopRecording,
-            FloatingBallRecordingTapAction.None -> Unit
+            FloatingBallAction.Menu -> onTapMenu()
+            FloatingBallAction.Move -> enterMoveMode()
+            FloatingBallAction.Edit -> if (!revealEdgeHandleIfNeeded()) onAiEditGesture()
+            null -> revealEdgeHandleIfNeeded()
         }
     }
 
-    private fun isHoldToRecordEnabled(): Boolean = try {
-        prefs.floatingBallHoldToRecordEnabled
-    } catch (e: Throwable) {
-        Log.w(tag, "Failed to read floating hold-to-record preference", e)
-        false
+    private fun onAiEditGesture() {
+        when {
+            pendingEditTarget != null -> cancelRecordingFeedbackStartRecording()
+            asrSessionManager.isAiEditActive && stateMachine.isRecording -> stopRecording()
+            asrSessionManager.isAiEditActive && stateMachine.isProcessing -> cancelCurrentSession()
+            recordingFeedbackStartRecordingRunnable != null || stateMachine.isRecording || stateMachine.isProcessing -> Unit
+            else -> startAiEdit()
+        }
+    }
+
+    private fun startAiEdit() {
+        if (!AsrAccessibilityService.isEnabled()) {
+            showToast(context.getString(R.string.toast_need_accessibility_perm))
+            return
+        }
+        if (!prefs.hasLlmKeys()) {
+            showToast(context.getString(R.string.hint_need_llm_keys))
+            return
+        }
+        val target = AsrAccessibilityService.getCurrentEditTarget()
+        if (target == null) {
+            showToast(context.getString(R.string.hint_cannot_read_text))
+            return
+        }
+        if (!startRecording(editTarget = target)) target.release()
+    }
+
+    private fun onTapMenu() {
+        val items = buildRadialMenuItems()
+        if (items.isEmpty()) return
+        cancelEdgeHandleAutoHide()
+        viewManager.animateRevealFromEdgeIfNeeded()
+        menuController.showRadialMenu(
+            viewManager.getBallCenterSnapshot(),
+            getMenuAlphaOrDefault(),
+            items
+        ) { updateVisibilityByPref("radial_dismiss") }
+        updateVisibilityByPref("radial_show")
     }
 
     private fun isImeBridgeEnabled(): Boolean = try {
@@ -970,13 +1002,14 @@ internal class FloatingAsrInteractionController(
         false
     }
 
-    override fun onLongPress() {
+    override fun allowsDictationGesture(): Boolean = pendingEditTarget == null && !asrSessionManager.isAiEditActive
+
+    override fun onHoldRecordingStart() {
+        holdRecordingGestureActive = true
         cancelEdgeHandleAutoHide()
         holdAccessibilityPromptTracker.clear()
         touchActiveGuard = true
         updateVisibilityByPref("long_press")
-        if (!isHoldToRecordEnabled()) return
-        if (stateMachine.isMoveMode) return
         when (
             resolveFloatingBallHoldPressAction(
                 isRecording = stateMachine.isRecording,
@@ -1004,7 +1037,8 @@ internal class FloatingAsrInteractionController(
         }
     }
 
-    override fun onLongPressRelease() {
+    override fun onHoldRecordingRelease() {
+        holdRecordingGestureActive = false
         cancelRecordingFeedbackStartRecording()
         val shouldStop = holdRecordingTracker.consumeStopOnRelease(isRecordingCaptureActive())
         if (shouldStop) {
@@ -1017,19 +1051,19 @@ internal class FloatingAsrInteractionController(
         updateVisibilityByPref("long_press_release")
     }
 
-    override fun onLongPressGestureMovedBeyondSlop() {
+    override fun onHoldRecordingMoved() {
         holdAccessibilityPromptTracker.clear()
     }
 
-    override fun onLongPressCancel() {
+    override fun onHoldRecordingCancel() {
         cancelHoldRecordingForGesture()
         touchActiveGuard = false
         updateVisibilityByPref("long_press_cancel")
     }
 
-    override fun onLongPressDragStart(initialRawX: Float, initialRawY: Float) {
-        cancelHoldRecordingForGesture()
+    override fun onMenuDragStart(rawX: Float, rawY: Float) {
         touchActiveGuard = true
+        cancelHoldRecordingForGesture()
         cancelEdgeHandleAutoHide()
         try {
             viewManager.animateRevealFromEdgeIfNeeded()
@@ -1039,29 +1073,39 @@ internal class FloatingAsrInteractionController(
 
         if (menuController.isDragSessionActive()) return
 
+        val items = buildRadialMenuItems()
+        if (items.isEmpty()) {
+            touchActiveGuard = false
+            updateVisibilityByPref("radial_drag_empty")
+            return
+        }
         val center = viewManager.getBallCenterSnapshot()
         val alpha = getMenuAlphaOrDefault()
-        val items = buildRadialMenuItems()
 
-        menuController.showRadialMenuForDrag(center, alpha, items) {
+        val shown = menuController.showRadialMenuForDrag(center, alpha, items) {
             touchActiveGuard = false
             updateVisibilityByPref("radial_drag_dismiss")
         }
+        if (!shown) {
+            touchActiveGuard = false
+            updateVisibilityByPref("radial_drag_show_failed")
+            return
+        }
         updateVisibilityByPref("radial_drag_show")
-        menuController.updateDragHover(initialRawX, initialRawY)
-    }
-
-    override fun onLongPressDragMove(rawX: Float, rawY: Float) {
         menuController.updateDragHover(rawX, rawY)
     }
 
-    override fun onLongPressDragRelease(rawX: Float, rawY: Float) {
+    override fun onMenuDragMove(rawX: Float, rawY: Float) {
+        menuController.updateDragHover(rawX, rawY)
+    }
+
+    override fun onMenuDragRelease(rawX: Float, rawY: Float) {
         menuController.performDragSelectionAt(rawX, rawY)
     }
 
     override fun onMoveStarted() {
-        cancelHoldRecordingForGesture()
         touchActiveGuard = true
+        cancelHoldRecordingForGesture()
         cancelEdgeHandleAutoHide()
         if (!viewManager.isEdgeHandleVisible()) {
             try {
@@ -1101,7 +1145,7 @@ internal class FloatingAsrInteractionController(
         updateVisibilityByPref("move_ended")
     }
 
-    override fun onDragCancelled() {
+    override fun onMenuDragCancel() {
         menuController.dismissDragSession()
         touchActiveGuard = false
         updateVisibilityByPref("drag_cancelled")
@@ -1155,6 +1199,8 @@ internal class FloatingAsrInteractionController(
     }
 
     private fun cancelHoldRecordingForGesture() {
+        if (!holdRecordingGestureActive) return
+        holdRecordingGestureActive = false
         cancelRecordingFeedbackStartRecording()
         holdAccessibilityPromptTracker.clear()
         val shouldCancel = holdRecordingTracker.consumeCancelForGesture(isRecordingCaptureActive())
@@ -1375,9 +1421,12 @@ internal class FloatingAsrInteractionController(
         invokeImePicker()
     }
 
-    private fun enableMoveModeFromMenu() {
+    private fun enterMoveMode() {
+        if (stateMachine.isRecording || stateMachine.isProcessing) return
         stateMachine.transitionTo(FloatingBallState.MoveMode)
+        viewManager.updateStateVisual(FloatingBallState.MoveMode)
         hideVendorMenu()
+        viewManager.animateRevealFromEdgeIfNeeded()
         showToast(context.getString(R.string.toast_move_mode_on))
     }
 
@@ -1475,18 +1524,19 @@ internal class FloatingAsrInteractionController(
 
     private fun uploadClipboardOnceFromMenu() {
         try {
+            val clipboardPort = SystemClipboardPortFactory.create(context, prefs)
+            // Direct 读取需要当前菜单的窗口焦点，先取快照再关闭菜单。
+            val useDirect = clipboardPort.actor == SystemClipboardActor.DIRECT
+            val read = if (useDirect) clipboardPort.readText() else null
             val mgr = com.brycewg.asrkb.clipboard.SyncClipboardManager(
                 context,
                 prefs,
                 scope,
-                clipboardPort = com.brycewg.asrkb.clipboard.SystemClipboardPortFactory.create(
-                    context,
-                    prefs
-                )
+                clipboardPort = clipboardPort
             )
             scope.launch(Dispatchers.IO) {
                 val ok = try {
-                    mgr.uploadOnce()
+                    if (useDirect) read?.let { mgr.uploadOnce(it) } == true else mgr.uploadOnce()
                 } catch (t: Throwable) {
                     Log.e(tag, "Failed to upload clipboard", t)
                     false
@@ -1540,104 +1590,71 @@ internal class FloatingAsrInteractionController(
         1.0f
     }
 
-    private fun buildRadialMenuItems(): List<FloatingMenuHelper.MenuItem> = buildList {
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.article,
-                context.getString(R.string.label_radial_switch_prompt),
-                context.getString(R.string.label_radial_switch_prompt)
-            ) { onPickPromptPresetFromMenu() }
+    private fun compatibilityMenuItem(): FloatingMenuHelper.MenuItem? {
+        if (isImeBridgeEnabled()) return null
+        val packageName = AsrAccessibilityService.getRecentForegroundAppPackage() ?: return null
+        val name = context.packageManager.floatingWriteAppLabel(packageName) ?: return null
+        val enabled = packageName in floatingWritePackageNames(prefs.floatingWriteCompatibilityPackages)
+        val label = context.getString(
+            if (enabled) R.string.label_radial_disable_compatibility else R.string.label_radial_enable_compatibility,
+            name
         )
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.waveform,
-                context.getString(R.string.label_radial_switch_asr),
-                context.getString(R.string.label_radial_switch_asr)
-            ) { onPickAsrVendor() }
-        )
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.keyboard,
-                context.getString(R.string.label_radial_switch_ime),
-                context.getString(R.string.label_radial_switch_ime)
-            ) { invokeImePickerFromMenu() }
-        )
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.arrows_out_cardinal,
-                context.getString(R.string.label_radial_move),
-                context.getString(R.string.label_radial_move)
-            ) { enableMoveModeFromMenu() }
-        )
-        add(
-            FloatingMenuHelper.MenuItem(
-                if (try {
-                        prefs.autoStopOnSilenceEnabled
-                    } catch (_: Throwable) {
-                        false
-                    }
-                ) {
-                    R.drawable.hand_palm_fill
-                } else {
-                    R.drawable.hand_palm
-                },
-                context.getString(R.string.label_radial_toggle_silence_autostop),
-                context.getString(R.string.label_radial_toggle_silence_autostop)
-            ) { toggleAutoStopSilenceFromMenu() }
-        )
-        add(
-            FloatingMenuHelper.MenuItem(
-                if (try {
-                        prefs.postProcessEnabled
-                    } catch (_: Throwable) {
-                        false
-                    }
-                ) {
-                    R.drawable.magic_wand_fill
-                } else {
-                    R.drawable.magic_wand
-                },
-                context.getString(R.string.label_radial_postproc),
-                context.getString(R.string.label_radial_postproc)
-            ) { togglePostprocFromMenu() }
-        )
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.textbox,
-                context.getString(R.string.label_radial_open_history),
-                context.getString(R.string.label_radial_open_history)
-            ) { showHistoryPanelFromMenu() }
-        )
+        return FloatingMenuHelper.MenuItem(FloatingMenuAction.Compatibility.iconRes, label, label) {
+            val packages = floatingWritePackageNames(prefs.floatingWriteCompatibilityPackages)
+            val updated = if (enabled) packages - packageName else packages + packageName
+            prefs.floatingWriteCompatibilityPackages = updated.joinToString("\n")
+        }
+    }
 
-        if (try {
-                prefs.syncClipboardEnabled
+    private fun buildRadialMenuItems(): List<FloatingMenuHelper.MenuItem> {
+        val layout = prefs.floatingMenuLayout
+        val bindings = prefs.floatingBallGestureBindings
+        return layout.order
+            .filter { layout.isEnabled(it, bindings) }
+            .mapNotNull(::buildRadialMenuItem)
+    }
+
+    private fun buildRadialMenuItem(action: FloatingMenuAction): FloatingMenuHelper.MenuItem? = when (action) {
+        FloatingMenuAction.Prompt -> action.menuItem { onPickPromptPresetFromMenu() }
+        FloatingMenuAction.Asr -> action.menuItem { onPickAsrVendor() }
+        FloatingMenuAction.Ime -> action.menuItem { invokeImePickerFromMenu() }
+        FloatingMenuAction.Move -> action.menuItem { enterMoveMode() }
+        FloatingMenuAction.AutoStop -> {
+            val enabled = try {
+                prefs.autoStopOnSilenceEnabled
             } catch (_: Throwable) {
                 false
             }
-        ) {
-            add(
-                FloatingMenuHelper.MenuItem(
-                    R.drawable.cloud_arrow_up,
-                    context.getString(R.string.label_radial_clipboard_upload),
-                    context.getString(R.string.label_radial_clipboard_upload)
-                ) { uploadClipboardOnceFromMenu() }
-            )
-            add(
-                FloatingMenuHelper.MenuItem(
-                    R.drawable.cloud_arrow_down,
-                    context.getString(R.string.label_radial_clipboard_pull),
-                    context.getString(R.string.label_radial_clipboard_pull)
-                ) { pullClipboardOnceFromMenu() }
-            )
+            action.menuItem(iconRes = if (enabled) R.drawable.hand_palm_fill else action.iconRes) {
+                toggleAutoStopSilenceFromMenu()
+            }
         }
+        FloatingMenuAction.Polish -> {
+            val enabled = try {
+                prefs.postProcessEnabled
+            } catch (_: Throwable) {
+                false
+            }
+            action.menuItem(iconRes = if (enabled) R.drawable.magic_wand_fill else action.iconRes) {
+                togglePostprocFromMenu()
+            }
+        }
+        FloatingMenuAction.Edit -> action.menuItem(preservesInputFocus = true) { onAiEditGesture() }
+        FloatingMenuAction.History -> action.menuItem { showHistoryPanelFromMenu() }
+        FloatingMenuAction.Compatibility -> compatibilityMenuItem()
+        FloatingMenuAction.ClipboardUpload -> action.menuItem(needsWindowFocus = true) { uploadClipboardOnceFromMenu() }
+        FloatingMenuAction.ClipboardPull -> action.menuItem { pullClipboardOnceFromMenu() }
+        FloatingMenuAction.Settings -> action.menuItem { openSettingsFromMenu() }
+    }
 
-        add(
-            FloatingMenuHelper.MenuItem(
-                R.drawable.gear,
-                context.getString(R.string.label_radial_open_settings),
-                context.getString(R.string.label_radial_open_settings)
-            ) { openSettingsFromMenu() }
-        )
+    private fun FloatingMenuAction.menuItem(
+        iconRes: Int = this.iconRes,
+        preservesInputFocus: Boolean = false,
+        needsWindowFocus: Boolean = false,
+        onClick: () -> Unit
+    ): FloatingMenuHelper.MenuItem {
+        val label = context.getString(labelRes)
+        return FloatingMenuHelper.MenuItem(iconRes, label, label, preservesInputFocus, needsWindowFocus, onClick)
     }
 
     // ==================== 辅助方法 ====================

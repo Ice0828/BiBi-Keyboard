@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import com.brycewg.asrkb.asr.AsrVendor
+import com.brycewg.asrkb.asr.AudioQualityMode
 import com.brycewg.asrkb.asr.LEGACY_X_ASR_VENDOR_ID
 import com.brycewg.asrkb.asr.VolcAsrModelCatalog
 import com.brycewg.asrkb.asr.VolcLegacyFlags
@@ -52,8 +53,19 @@ internal object PrefsInitTasks {
     fun run(appContext: Context, sp: SharedPreferences) {
         registerGlobalToggleListenerIfNeeded(sp)
         migrateFloatingRecordingSettings(sp)
+        migrateFloatingBallGestures(sp)
+        migrateFloatingWriteCompatibilityPackages(sp)
         migrateRecordingAutoStopModeIfNeeded(sp)
         migrateSileroVadSettings(sp)
+        removeLegacyAudioDenoise(sp)
+        if (sp.contains(KEY_VOXLOCK_KEEP_RESIDENT)) {
+            sp.edit {
+                if (!sp.contains(KEY_VOXLOCK_KEEP_ALIVE_MINUTES)) {
+                    putInt(KEY_VOXLOCK_KEEP_ALIVE_MINUTES, if (sp.getBoolean(KEY_VOXLOCK_KEEP_RESIDENT, true)) -1 else 5)
+                }
+                remove(KEY_VOXLOCK_KEEP_RESIDENT)
+            }
+        }
         migrateOnboardingGuideStateIfNeeded(sp)
         migrateTeleSpeechToFireRedAsrIfNeeded(sp)
         normalizeFireRedVariantIfNeeded(sp)
@@ -64,11 +76,25 @@ internal object PrefsInitTasks {
         normalizeXAsrVariantIfNeeded(sp)
         migrateVolcAsrModelIfNeeded(sp)
         normalizeStepAudioModelIfNeeded(sp)
+        migrateSiliconFlowAsrModelsIfNeeded(sp)
         migrateFunAsrFromSenseVoiceIfNeeded(sp)
         ensureFunAsrItnDefaultIfMissing(sp)
         normalizeFunAsrVariantIfNeeded(sp)
         cleanupLegacyFunAsrModelsIfNeeded(appContext, sp)
         migrateSyncClipboardReceiveModeIfNeeded(sp)
+    }
+
+    private fun migrateFloatingBallGestures(sp: SharedPreferences) {
+        if (sp.contains(KEY_FLOATING_BALL_GESTURES)) return
+        val bindings = FloatingBallGestureBindings.fromLegacy(
+            holdToRecord = sp.getBoolean(KEY_LEGACY_FLOATING_HOLD_TO_RECORD_ENABLED, false),
+            directDrag = sp.getBoolean(KEY_LEGACY_FLOATING_DIRECT_DRAG_ENABLED, true)
+        )
+        sp.edit {
+            putString(KEY_FLOATING_BALL_GESTURES, bindings.encode())
+            remove(KEY_LEGACY_FLOATING_HOLD_TO_RECORD_ENABLED)
+            remove(KEY_LEGACY_FLOATING_DIRECT_DRAG_ENABLED)
+        }
     }
 
     private fun migrateSileroVadSettings(sp: SharedPreferences) {
@@ -90,13 +116,20 @@ internal object PrefsInitTasks {
         val stored = sp.getString(KEY_STEPAUDIO_MODEL, null)?.trim()
         if (stored.isNullOrEmpty()) {
             sp.edit { putString(KEY_STEPAUDIO_MODEL, Prefs.DEFAULT_STEPAUDIO_ASR_MODEL) }
-        } else if (stored == Prefs.DEFAULT_STEPAUDIO_ASR_MODEL ||
-            stored == Prefs.STEPAUDIO_ASR_MODEL_MAX
-        ) {
-            // Keep the canonical ID exactly as stored; both IDs are built-in choices.
+        } else if (stored in Prefs.STEPAUDIO_ASR_MODELS) {
             if (stored != sp.getString(KEY_STEPAUDIO_MODEL, null)) {
                 sp.edit { putString(KEY_STEPAUDIO_MODEL, stored) }
             }
+        }
+    }
+
+    internal fun migrateSiliconFlowAsrModelsIfNeeded(sp: SharedPreferences) {
+        val freeModel = sp.getString(KEY_SF_FREE_ASR_MODEL, Prefs.DEFAULT_SF_FREE_ASR_MODEL)
+        if (freeModel !in Prefs.SF_FREE_ASR_MODELS) {
+            sp.edit { putString(KEY_SF_FREE_ASR_MODEL, Prefs.DEFAULT_SF_FREE_ASR_MODEL) }
+        }
+        if (sp.getString(KEY_SF_MODEL, Prefs.DEFAULT_SF_MODEL) == "TeleAI/TeleSpeechASR") {
+            sp.edit { putString(KEY_SF_MODEL, Prefs.DEFAULT_SF_MODEL) }
         }
     }
 
@@ -129,6 +162,42 @@ internal object PrefsInitTasks {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to migrate SyncClipboard receive mode", t)
+        }
+    }
+
+    @Synchronized
+    private fun migrateFloatingWriteCompatibilityPackages(sp: SharedPreferences) {
+        val legacyKeys = listOf(
+            KEY_LEGACY_FLOATING_WRITE_COMPAT_ENABLED,
+            KEY_LEGACY_FLOATING_WRITE_PASTE_ENABLED,
+            KEY_LEGACY_FLOATING_A11Y_ANDROID13_API_ENABLED,
+            KEY_LEGACY_FLOATING_WRITE_COMPAT_PACKAGES,
+            KEY_LEGACY_FLOATING_WRITE_PASTE_PACKAGES
+        )
+        if (legacyKeys.none { sp.contains(it) }) return
+        sp.edit {
+            if (!sp.contains(KEY_FLOATING_WRITE_COMPATIBILITY_PACKAGES)) {
+                putString(
+                    KEY_FLOATING_WRITE_COMPATIBILITY_PACKAGES,
+                    mergeLegacyFloatingWritePackages(
+                        compatibility = sp.getString(KEY_LEGACY_FLOATING_WRITE_COMPAT_PACKAGES, null),
+                        paste = sp.getString(KEY_LEGACY_FLOATING_WRITE_PASTE_PACKAGES, null)
+                    )
+                )
+            }
+            legacyKeys.forEach { remove(it) }
+        }
+    }
+
+    private fun removeLegacyAudioDenoise(sp: SharedPreferences) {
+        val hadLegacySwitch = sp.contains(KEY_OFFLINE_DENOISE_ENABLED)
+        val qualityMode = sp.getString(KEY_AUDIO_QUALITY_MODE, null)
+        if (!hadLegacySwitch && qualityMode != "denoise") return
+        sp.edit {
+            if (qualityMode == null || qualityMode == "denoise") {
+                putString(KEY_AUDIO_QUALITY_MODE, AudioQualityMode.Off.id)
+            }
+            remove(KEY_OFFLINE_DENOISE_ENABLED)
         }
     }
 

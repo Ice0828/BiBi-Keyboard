@@ -44,7 +44,7 @@
   <string name="label_recording_gesture_send">右滑發送</string>
   <string name="label_recording_tap_cancel">點擊取消</string>
   <string name="label_recording_tap_send">點擊發送</string>
-  <string name="hint_swipe_down_lock">下滑鎖定錄音</string>
+  <string name="hint_swipe_to_lock">滑到此處鎖定錄音</string>
   <string name="hint_tap_to_stop_recording">點按結束錄音</string>
 
   <string name="label_ai_edit_default_use_last_asr">只對上次識別結果部分生效</string>
@@ -72,6 +72,21 @@
   <string name="settings_theme_mode_system">跟隨系統</string>
   <string name="settings_theme_mode_light">淺色</string>
   <string name="settings_theme_mode_dark">深色</string>
+  <string name="settings_app_icon_style">應用程式圖示樣式</string>
+  <string name="settings_app_icon_style_summary">更改桌面圖示；與背景色設定組合生效</string>
+  <string name="settings_app_icon_style_classic">經典</string>
+  <string name="settings_app_icon_style_rat">鼠</string>
+  <string name="settings_app_icon_style_ox">牛</string>
+  <string name="settings_app_icon_style_tiger">虎</string>
+  <string name="settings_app_icon_style_rabbit">兔</string>
+  <string name="settings_app_icon_style_dragon">龍</string>
+  <string name="settings_app_icon_style_snake">蛇</string>
+  <string name="settings_app_icon_style_horse">馬</string>
+  <string name="settings_app_icon_style_goat">羊</string>
+  <string name="settings_app_icon_style_monkey">猴</string>
+  <string name="settings_app_icon_style_rooster">雞</string>
+  <string name="settings_app_icon_style_dog">狗</string>
+  <string name="settings_app_icon_style_pig">豬</string>
   <string name="settings_app_icon_color">應用程式圖示背景色</string>
   <string name="settings_app_icon_color_summary">選擇顏色後不再跟隨系統深色模式</string>
   <string name="settings_app_icon_color_system">跟隨系統</string>
@@ -222,6 +237,12 @@
   <string name="keyboard_layout_import_failed">布局 JSON 無效</string>
   <string name="keyboard_layout_export_copied">布局 JSON 已複製</string>
   <string name="keyboard_layout_save_success">布局已儲存</string>
+  <string name="keyboard_layout_recording_lock">鎖定錄音</string>
+  <string name="keyboard_layout_outside_grid">網格外的按鍵</string>
+  <string name="keyboard_layout_reposition">將按鍵放回網格</string>
+  <string name="keyboard_layout_choose_size">選擇按鍵尺寸</string>
+  <string name="keyboard_layout_no_space">沒有能放下此按鍵的空位。</string>
+  <string name="keyboard_layout_mic_fully_covered">錄音區按鍵完全遮住了主鍵盤麥克風。請移動按鍵或調整尺寸，留出一部分麥克風按鈕。</string>
   <string name="keyboard_layout_error_invalid">布局存在必選按鈕缺失、重疊或越界。</string>
   <string name="keyboard_layout_block_status">狀態列</string>
   <string name="keyboard_layout_block_ai_info">AI 資訊列</string>
@@ -289,7 +310,6 @@
   <string name="label_audio_ducking_on_record">錄音時音訊避讓</string>
   <string name="label_auto_cancel_empty_audio_input">自動撤銷無效輸入</string>
   <string name="label_auto_filter_silent_audio_segments">自動過濾靜音部分</string>
-  <string name="label_offline_denoise">非串流辨識降噪</string>
   <string name="label_upload_audio_compression">上傳音訊前壓縮</string>
   <string name="label_headset_mic_priority">嘗試使用耳機麥克風（實驗性）</string>
   <!-- 外部輸入法聯動（AIDL） -->
@@ -319,8 +339,6 @@
   <string name="model_guide_select_prompt">請選擇一種模型類型</string>
   <string name="model_guide_downloading">正在下載模型，請稍候…</string>
   <string name="model_guide_download_complete">模型下載完成</string>
-  <string name="model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html</string>
-  <string name="local_model_guide_config_doc_url">https://bibidocs.brycewg.com/getting-started/asr-providers.html#%E6%9C%AC%E5%9C%B0%E6%A8%A1%E5%9E%8B%E9%85%8D%E7%BD%AE%E6%8C%87%E5%8D%97</string>
   <string name="label_return_prev_ime_on_hide">鍵盤收起後切換到指定輸入法</string>
   <string name="toast_bt_connect_permission_required">需要藍牙連線權限以使用耳機麥克風</string>
   <string name="toast_bt_connect_permission_denied">已拒絕藍牙連線權限，將停用耳機麥克風優先</string>
@@ -424,10 +442,6 @@
   <string name="feature_auto_cancel_empty_audio_input_on_desc">錄音結束後，應用程式會先在裝置上檢查是否有人聲。若沒有偵測到人聲，本次錄音會直接捨棄，不會傳送給辨識服務商。</string>
   <string name="feature_auto_filter_silent_audio_segments_off_desc">非串流辨識使用原始錄音，包含中間停頓和靜音片段。</string>
   <string name="feature_auto_filter_silent_audio_segments_on_desc">辨識前，應用程式會在裝置上刪除錄音中的靜音片段，縮短音訊長度，並可能減少上傳時間。</string>
-
-  <!-- 非串流降噪 -->
-  <string name="feature_offline_denoise_off_desc">非串流上傳或離線辨識前不進行模型降噪。</string>
-  <string name="feature_offline_denoise_on_desc">在非串流上傳或離線辨識前進行模型降噪，對低聲說話改善有限。</string>
 
   <!-- 上傳音訊壓縮 -->
   <string name="feature_upload_audio_compression_off_desc">錄音結束後直接上傳未壓縮的原始音訊。使用的流量較多，但上傳前無需額外壓縮。</string>

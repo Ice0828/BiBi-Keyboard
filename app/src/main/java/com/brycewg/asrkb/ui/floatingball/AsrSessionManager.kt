@@ -8,6 +8,7 @@ package com.brycewg.asrkb.ui.floatingball
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.brycewg.asrkb.R
 import com.brycewg.asrkb.asr.*
 import com.brycewg.asrkb.asr.AsrConnectionWarmer
 import com.brycewg.asrkb.asr.AsrTimeoutCalculator
@@ -28,8 +29,10 @@ import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.store.debug.StreamingPreviewDiag
 import com.brycewg.asrkb.store.getAsrRuntimeStatsSnapshotOrNull
 import com.brycewg.asrkb.store.recordPrimaryAsrRuntimeRequestIfSuccessful
+import com.brycewg.asrkb.ui.AsrAccessibilityService
+import com.brycewg.asrkb.ui.AsrAccessibilityService.EditTarget
 import com.brycewg.asrkb.ui.AsrAccessibilityService.FocusContext
-import com.brycewg.asrkb.ui.AsrAccessibilityService.InsertPath
+import com.brycewg.asrkb.util.AsrFinalFilters
 import com.brycewg.asrkb.util.TextSanitizer
 import com.brycewg.asrkb.util.TypewriterTextAnimator
 import java.util.UUID
@@ -64,6 +67,7 @@ class AsrSessionManager(
     interface AsrSessionListener {
         fun onSessionStateChanged(state: FloatingBallState)
         fun onResultCommitted(text: String, success: Boolean)
+        fun onAiEditCompleted(success: Boolean)
         fun onError(message: String)
         fun onAmplitude(amplitude: Float) { /* default no-op */ }
     }
@@ -81,20 +85,23 @@ class AsrSessionManager(
     @Volatile
     private var useImeBridgeForSession: Boolean = false
 
-    @Volatile
-    private var skipA11ySetTextPreviewForSession: Boolean = false
+    private var useA11yCompatibilityForSession = false
+    private var a11yPreviewFailed = false
+    private var lastWrittenA11yPreview: String? = null
 
     @Volatile
     private var useImeBridgeComposingPreviewForSession: Boolean = false
 
     @Volatile
     private var imeBridgeSessionId: String? = null
-    private var markerInserted: Boolean = false
-    private var markerChar: String? = null
     private var aiPostProcessingToken: Long = 0L
     private var aiPostProcessingBaseText: String? = null
     private var aiPostProcessingPreviewText: String? = null
     private var aiPostProcessingResolvedText: String? = null
+    private var aiEditTarget: EditTarget? = null
+    private var aiEditJob: Job? = null
+
+    internal val isAiEditActive: Boolean get() = aiEditTarget != null
 
     // 超时控制
     private var processingTimeoutJob: Job? = null
@@ -166,6 +173,10 @@ class AsrSessionManager(
                 ContinuousCaptureCoordinator.endSession(activeSessionToken)
             }
             activeSessionToken = 0L
+            aiEditJob?.cancel()
+            aiEditJob = null
+            aiEditTarget?.release()
+            aiEditTarget = null
         }
     }
 
@@ -174,16 +185,28 @@ class AsrSessionManager(
     private fun createEngineListener(sessionToken: Long): StreamingAsrEngine.Listener = object :
         StreamingAsrEngine.Listener,
         BackupAsrStatusListener {
+        private val isEdit = isAiEditActive
+
         override fun onFinal(text: String) {
-            this@AsrSessionManager.onFinal(sessionToken, text)
+            if (isEdit) {
+                serviceScope.launch { onEditInstructionFinal(sessionToken, text) }
+            } else {
+                this@AsrSessionManager.onFinal(sessionToken, text)
+            }
         }
 
         override fun onError(message: String) {
-            this@AsrSessionManager.onError(sessionToken, message)
+            if (isEdit) {
+                serviceScope.launch {
+                    if (aiEditJob == null) this@AsrSessionManager.onError(sessionToken, message)
+                }
+            } else {
+                this@AsrSessionManager.onError(sessionToken, message)
+            }
         }
 
         override fun onPartial(text: String) {
-            this@AsrSessionManager.onPartial(sessionToken, text)
+            if (!isEdit) this@AsrSessionManager.onPartial(sessionToken, text)
         }
 
         override fun onStopped() {
@@ -207,11 +230,9 @@ class AsrSessionManager(
         focusContext = null
         lastPartialForPreview = null
         useImeBridgeForSession = false
-        skipA11ySetTextPreviewForSession = false
+        lastWrittenA11yPreview = null
         useImeBridgeComposingPreviewForSession = false
         imeBridgeSessionId = null
-        markerInserted = false
-        markerChar = null
         aiPostProcessingToken = 0L
         aiPostProcessingBaseText = null
         aiPostProcessingPreviewText = null
@@ -291,20 +312,41 @@ class AsrSessionManager(
     }
 
     /** 开始录音 */
-    fun startRecording() {
+    internal fun startRecording(useA11yCompatibility: Boolean, editTarget: EditTarget?) {
         discardInFlightHistoryCapture()
         Log.d(TAG, "startRecording called")
         val sessionToken = createSessionToken()
+        aiEditTarget = editTarget
         stopActiveEngineIfRunning("start_recording")
         releaseRecordingResources("start_recording")
-        activeHistoryRecordId = UUID.randomUUID().toString()
-        historyAudioCapture = AsrHistoryAudioCapture.create(
-            context,
-            prefs,
-            activeHistoryRecordId.orEmpty()
-        )
-        activeHistoryTiming = AsrHistoryTimingRecorder(AsrHistoryTimingOrigin.ORIGINAL).also {
-            it.begin(AsrHistoryTimingStage.AUDIO_INPUT)
+
+        val useImeBridge = editTarget == null && isImeBridgeEnabled()
+        val bridgeStatus = if (useImeBridge) queryImeBridgeStatus() else null
+        if (bridgeStatus != null &&
+            (bridgeStatus.isSensitiveField || bridgeStatus.code == ImeBridgeContract.RESULT_SENSITIVE_FIELD)
+        ) {
+            clearActiveSessionToken(sessionToken)
+            listener.onError(context.getString(R.string.floating_ime_bridge_sensitive_recording_blocked))
+            return
+        }
+        if (!AsrAccessibilityService.isEnabled() &&
+            (bridgeStatus?.isSuccess != true || !bridgeStatus.supportsInsertText || !bridgeStatus.hasInputConnection)
+        ) {
+            clearActiveSessionToken(sessionToken)
+            listener.onError(context.getString(R.string.toast_need_accessibility_perm))
+            return
+        }
+
+        if (editTarget == null) {
+            activeHistoryRecordId = UUID.randomUUID().toString()
+            historyAudioCapture = AsrHistoryAudioCapture.create(
+                context,
+                prefs,
+                activeHistoryRecordId.orEmpty()
+            )
+            activeHistoryTiming = AsrHistoryTimingRecorder(AsrHistoryTimingOrigin.ORIGINAL).also {
+                it.begin(AsrHistoryTimingStage.AUDIO_INPUT)
+            }
         }
         try {
             sessionPrimaryVendor = prefs.asrVendor
@@ -347,44 +389,23 @@ class AsrSessionManager(
         processingTimeoutJob = null
         hasCommittedResult = false
 
-        val useImeBridge = isImeBridgeEnabled()
         useImeBridgeForSession = useImeBridge
-        skipA11ySetTextPreviewForSession = try {
-            prefs.shouldUseA11yAndroid13Api()
-        } catch (e: Throwable) {
-            Log.w(TAG, "Failed to snapshot Android 13 a11y API preference", e)
-            false
-        }
+        useA11yCompatibilityForSession = useA11yCompatibility
+        a11yPreviewFailed = false
+        lastWrittenA11yPreview = null
         imeBridgeSessionId = null
-        useImeBridgeComposingPreviewForSession = if (useImeBridge) {
-            prepareImeBridgeSession()
+        useImeBridgeComposingPreviewForSession = bridgeStatus?.let(::prepareImeBridgeSession) ?: false
+
+        focusContext = if (editTarget == null && !useImeBridge && !useA11yCompatibility) {
+            AsrAccessibilityService.getCurrentFocusContext()
         } else {
-            false
-        }
-        // 写入兼容模式：为命中包名注入占位符（粘贴方式），屏蔽原文本干扰。
-        // Android 13 IME commitText 路径不做 SET_TEXT 预览，兼容标记也不需要。
-        if (!useImeBridge && !skipA11ySetTextPreviewForSession) {
-            tryFixCompatPlaceholderIfNeeded()
+            null
         }
 
         // 构建引擎
         asrEngine = buildEngineForCurrentMode(sessionToken)
         Log.d(TAG, "ASR engine created: ${asrEngine?.javaClass?.simpleName}")
 
-        // Bridge 模式直接通过 IME 的 InputConnection 提交最终文本，不做无障碍预览/整段重写。
-        if (useImeBridge) {
-            focusContext = null
-        } else {
-            // 记录焦点上下文（占位后再取，保持与参考版本一致）
-            focusContext = com.brycewg.asrkb.ui.AsrAccessibilityService.getCurrentFocusContext()
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                try {
-                    focusContext = com.brycewg.asrkb.ui.AsrAccessibilityService.getCurrentFocusContext()
-                } catch (e: Throwable) {
-                    Log.w(TAG, "Failed to refresh focus context", e)
-                }
-            }, 120)
-        }
         lastPartialForPreview = null
 
         // 启动引擎
@@ -437,7 +458,6 @@ class AsrSessionManager(
     fun cancelSession() {
         Log.d(TAG, "cancelSession called")
         val sessionToken = activeSessionToken
-        ContinuousCaptureCoordinator.endSession(sessionToken)
         val commitText = peekInterruptedPostProcessingCommitText(sessionToken)
         if (commitText.isNullOrEmpty()) {
             archiveUncommittedHistoryRecords(
@@ -459,7 +479,8 @@ class AsrSessionManager(
         }
         processingTimeoutJob = null
         hasCommittedResult = false
-        stopActiveEngineIfRunning("cancel_session")
+        asrEngine?.cancelSession()
+        ContinuousCaptureCoordinator.endSession(sessionToken)
         releaseRecordingResources("cancel_session")
         asrEngine = null
         sessionStartUptimeMs = 0L
@@ -490,33 +511,9 @@ class AsrSessionManager(
     }
 
     private fun rollbackPreviewToSnapshotIfNeeded() {
-        if (shouldSkipA11ySetTextPreview()) return
-        if (lastPartialForPreview.isNullOrEmpty() && !markerInserted) return
-        val ctx = focusContext ?: return
-        val currentText = com.brycewg.asrkb.ui.AsrAccessibilityService.getCurrentFocusedText()
-            ?: return
-        val rollbackText = stripMarkersIfAny(ctx.prefix + ctx.suffix)
-        val previewText = lastPartialForPreview?.let { ctx.prefix + it + ctx.suffix }
-        val acceptableCurrentTexts = linkedSetOf(
-            ctx.prefix + ctx.suffix,
-            rollbackText
-        )
-        previewText?.let {
-            acceptableCurrentTexts += it
-            acceptableCurrentTexts += stripMarkersIfAny(it)
-        }
-        if (currentText !in acceptableCurrentTexts) {
-            Log.d(TAG, "Skip preview rollback because focused text diverged")
-            return
-        }
-        val reverted = com.brycewg.asrkb.ui.AsrAccessibilityService.insertTextSilent(rollbackText)
-        if (!reverted) {
-            Log.w(TAG, "Failed to roll back preview text on cancelSession")
-            return
-        }
-        val prefixLenForCursor = stripMarkersIfAny(ctx.prefix).length
-        com.brycewg.asrkb.ui.AsrAccessibilityService.setSelectionSilent(prefixLenForCursor)
-        Log.d(TAG, "Preview text rolled back on cancelSession")
+        val preview = lastWrittenA11yPreview ?: return
+        val focus = focusContext ?: return
+        AsrAccessibilityService.rollbackPreview(preview, focus)
     }
 
     /**
@@ -733,6 +730,68 @@ class AsrSessionManager(
 
     // ==================== StreamingAsrEngine.Listener ====================
 
+    private fun onEditInstructionFinal(sessionToken: Long, text: String) {
+        if (!isSessionActive(sessionToken) || aiEditJob != null) return
+        val target = aiEditTarget ?: return
+        processingTimeoutJob?.cancel()
+        processingTimeoutJob = null
+        snapshotAudioDurationIfPossible()
+        prefs.recordPrimaryAsrRuntimeRequestIfSuccessful(
+            engine = asrEngine,
+            fallbackPrimaryVendor = sessionPrimaryVendor,
+            audioMs = lastAudioMsForStats,
+            requestMs = lastRequestDurationMs
+        )
+        val compatibilityWrite = useA11yCompatibilityForSession
+        aiEditJob = serviceScope.launch {
+            val instruction = if (AsrFinalFilters.shouldTrimTrailingPunctAndEmoji(prefs, text)) {
+                TextSanitizer.trimTrailingPunctAndEmoji(text)
+            } else {
+                text
+            }
+            if (instruction.isBlank()) {
+                finishAiEdit(sessionToken, R.string.asr_error_empty_result)
+                return@launch
+            }
+            showShortToast(context.getString(R.string.status_ai_editing))
+            try {
+                val result = postproc.editTextWithStatus(target.original, instruction, prefs)
+                if (!isSessionActive(sessionToken)) return@launch
+                when {
+                    !result.ok -> finishAiEdit(sessionToken, R.string.status_llm_edit_failed)
+                    result.text.isBlank() -> finishAiEdit(sessionToken, R.string.status_llm_empty_result)
+                    else -> {
+                        val path = AsrAccessibilityService.replaceEditedText(context, target, result.text, compatibilityWrite)
+                        logAiEdit("ai_edit_delivered", mapOf("path" to path.id))
+                        finishAiEdit(sessionToken, success = path.ok)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logAiEdit("ai_edit_failed", mapOf("exception" to e.javaClass.simpleName))
+                finishAiEdit(sessionToken, R.string.status_llm_edit_failed)
+            }
+        }
+        stopActiveEngineIfRunning("ai_edit_instruction_final")
+        releaseRecordingResources("ai_edit_instruction_final")
+        listener.onSessionStateChanged(FloatingBallState.Processing)
+    }
+
+    private fun finishAiEdit(sessionToken: Long, messageRes: Int? = null, success: Boolean = false) {
+        if (!isSessionActive(sessionToken)) return
+        aiEditJob = null
+        clearActiveSessionToken(sessionToken)
+        clearPreviewSessionContext()
+        listener.onSessionStateChanged(FloatingBallState.Idle)
+        if (messageRes != null) showShortToast(context.getString(messageRes))
+        listener.onAiEditCompleted(success)
+    }
+
+    private fun logAiEdit(event: String, data: Map<String, Any?> = emptyMap()) {
+        DebugLogManager.logBase(context, "float", event, data)
+    }
+
     private fun onFinal(sessionToken: Long, text: String) {
         Log.d(TAG, "onFinal called with text: $text")
         if (!isSessionActive(sessionToken)) {
@@ -824,7 +883,7 @@ class AsrSessionManager(
                 }
                 if (lastPartialForPreview.isNullOrEmpty()) {
                     rememberAiPostProcessingPreview(sessionToken, text)
-                    updatePreviewText(text)
+                    updatePreviewText(sessionToken, text)
                 }
                 val typewriterEnabled = try {
                     prefs.postprocTypewriterEnabled
@@ -834,13 +893,13 @@ class AsrSessionManager(
                     true
                 }
                 var postprocCommitted = false
-                val typewriter = if (typewriterEnabled) {
+                val typewriter = if (typewriterEnabled && !useA11yCompatibilityForSession) {
                     TypewriterTextAnimator(
                         scope = serviceScope,
                         onEmit = emit@{ typed ->
                             if (postprocCommitted || !isSessionActive(sessionToken)) return@emit
                             rememberAiPostProcessingPreview(sessionToken, typed)
-                            updatePreviewText(typed)
+                            updatePreviewText(sessionToken, typed)
                         },
                         frameDelayMs = 60L,
                         idleStopDelayMs = 1200L,
@@ -1121,7 +1180,7 @@ class AsrSessionManager(
             Log.d(TAG, "Ignoring onPartial from stale session: $sessionToken")
             return
         }
-        updatePreviewText(text)
+        updatePreviewText(sessionToken, text)
     }
 
     private fun onAmplitude(sessionToken: Long, amplitude: Float) {
@@ -1263,7 +1322,7 @@ class AsrSessionManager(
     }
 
     private fun startProcessingTimeout(sessionToken: Long, audioMsOverride: Long? = null) {
-        if (!isSessionActive(sessionToken)) return
+        if (!isSessionActive(sessionToken) || aiEditJob != null) return
         try {
             processingTimeoutJob?.cancel()
         } catch (e: Throwable) {
@@ -1342,6 +1401,16 @@ class AsrSessionManager(
 
     private suspend fun handleProcessingTimeout(sessionToken: Long) {
         if (!isSessionActive(sessionToken)) return
+        if (isAiEditActive) {
+            clearActiveSessionToken(sessionToken)
+            stopActiveEngineIfRunning("ai_edit_instruction_timeout")
+            releaseRecordingResources("ai_edit_instruction_timeout")
+            clearPreviewSessionContext()
+            listener.onSessionStateChanged(FloatingBallState.Idle)
+            logAiEdit("ai_edit_instruction_timeout")
+            showShortToast(context.getString(R.string.error_asr_timeout))
+            return
+        }
         stopActiveEngineIfRunning("processing_timeout")
         releaseRecordingResources("processing_timeout")
         val candidate = lastPartialForPreview?.trim().orEmpty()
@@ -1489,45 +1558,27 @@ class AsrSessionManager(
             return false
         }
 
-        val ctx =
-            focusContext ?: com.brycewg.asrkb.ui.AsrAccessibilityService.getCurrentFocusContext()
-        val prefix = stripMarkersIfAny(ctx?.prefix ?: "")
-        val suffix = stripMarkersIfAny(ctx?.suffix ?: "")
-        val delta = stripMarkersIfAny(text)
-        Log.d(TAG, "Inserting text: deltaLen=${delta.length} (previewCtx=${ctx != null})")
-
-        val pkg = com.brycewg.asrkb.ui.AsrAccessibilityService.getActiveWindowPackage()
-        val result = com.brycewg.asrkb.ui.AsrAccessibilityService.insertText(
-            context,
-            delta,
-            prefix,
-            suffix
+        val result = AsrAccessibilityService.insertText(
+            context = context,
+            text = text,
+            focus = focusContext,
+            compatibilityWrite = useA11yCompatibilityForSession,
+            hasWrittenPreview = lastWrittenA11yPreview != null
         )
         logInsertFinal(
             path = "a11y",
             text = text,
-            preview = preview,
-            hadPreview = hadPreview,
+            preview = lastWrittenA11yPreview,
+            hadPreview = lastWrittenA11yPreview != null,
             ok = result.ok,
             extra = mapOf(
-                "pkg" to pkg,
-                "prefixLen" to prefix.length,
-                "suffixLen" to suffix.length,
-                "deltaLen" to delta.length,
-                "android13Api" to skipA11ySetTextPreviewForSession,
+                "compatibilityWrite" to useA11yCompatibilityForSession,
                 "writePath" to result.id
             )
         )
 
         if (result.ok) {
             recordAsrUsage(text)
-            if (result == InsertPath.SET_TEXT) {
-                // 光标应定位到“前缀 + 新文本”的末尾；占位符已从前缀中移除。
-                // commitText / PASTE 由系统或目标控件自己移动光标，不能按快照前缀重定位。
-                val prefixLenForCursor = stripMarkersIfAny(ctx?.prefix ?: "").length
-                val desiredCursor = (prefixLenForCursor + text.length).coerceAtLeast(0)
-                com.brycewg.asrkb.ui.AsrAccessibilityService.setSelectionSilent(desiredCursor)
-            }
         }
 
         return result.ok
@@ -1562,13 +1613,14 @@ class AsrSessionManager(
         }
     }
 
-    private fun prepareImeBridgeSession(): Boolean {
-        val result = try {
-            imeBridgeClient.queryStatus(timeoutMs = 180L)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to query IME bridge session support", t)
-            return false
-        }
+    private fun queryImeBridgeStatus(): ImeBridgeResult? = try {
+        imeBridgeClient.queryStatus(timeoutMs = 180L)
+    } catch (t: Throwable) {
+        Log.w(TAG, "Failed to query IME bridge session support", t)
+        null
+    }
+
+    private fun prepareImeBridgeSession(result: ImeBridgeResult): Boolean {
         if (result.isSuccess && result.supportsSessions) {
             val sessionId = UUID.randomUUID().toString()
             val beginResult = try {
@@ -1620,42 +1672,7 @@ class AsrSessionManager(
         }
     }
 
-    private fun shouldSkipA11ySetTextPreview(): Boolean = skipA11ySetTextPreviewForSession
-
-    private fun tryFixCompatPlaceholderIfNeeded() {
-        markerInserted = false
-        markerChar = null
-        if (shouldSkipA11ySetTextPreview()) return
-        val pkg = com.brycewg.asrkb.ui.AsrAccessibilityService.getActiveWindowPackage() ?: return
-        val compat = try {
-            prefs.floatingWriteTextCompatEnabled
-        } catch (e: Throwable) {
-            Log.w(TAG, "Failed to get write compat preference", e)
-            true
-        }
-        if (!compat || !isPackageInCompatTargets(pkg)) return
-
-        val candidates = listOf("\u2060", "\u200B")
-        for (m in candidates) {
-            val ok = com.brycewg.asrkb.ui.AsrAccessibilityService.pasteTextSilent(m)
-            if (ok) {
-                markerInserted = true
-                markerChar = m
-                Log.d(TAG, "Compat fix: injected marker ${Integer.toHexString(m.codePointAt(0))}")
-                break
-            }
-        }
-    }
-
-    private fun stripMarkersIfAny(s: String): String {
-        var out = s
-        markerChar?.let { if (it.isNotEmpty()) out = out.replace(it, "") }
-        out = out.replace("\u2060", "")
-        out = out.replace("\u200B", "")
-        return out
-    }
-
-    private fun updatePreviewText(text: String) {
+    private fun updatePreviewText(sessionToken: Long, text: String) {
         if (text.isEmpty() || lastPartialForPreview == text) return
         val prev = lastPartialForPreview
         StreamingPreviewDiag.logVerbose(
@@ -1677,20 +1694,21 @@ class AsrSessionManager(
             }
             return
         }
-        if (shouldSkipA11ySetTextPreview()) {
-            lastPartialForPreview = text
-            return
-        }
-        val ctx = focusContext ?: return
         lastPartialForPreview = text
-        val toWrite = ctx.prefix + text + ctx.suffix
-        Log.d(TAG, "preview update: $text")
-
         serviceScope.launch {
-            com.brycewg.asrkb.ui.AsrAccessibilityService.insertTextSilent(toWrite)
-            val prefixLenForCursor = stripMarkersIfAny(ctx.prefix).length
-            val desiredCursor = (prefixLenForCursor + text.length).coerceAtLeast(0)
-            com.brycewg.asrkb.ui.AsrAccessibilityService.setSelectionSilent(desiredCursor)
+            if (!isSessionActive(sessionToken) ||
+                hasCommittedResult ||
+                useA11yCompatibilityForSession ||
+                a11yPreviewFailed
+            ) {
+                return@launch
+            }
+            val focus = focusContext
+            if (focus != null && AsrAccessibilityService.writePreview(text, focus)) {
+                lastWrittenA11yPreview = text
+            } else {
+                a11yPreviewFailed = true
+            }
         }
     }
 
@@ -1769,18 +1787,6 @@ class AsrSessionManager(
                 )
             }
         }
-    }
-
-    private fun isPackageInCompatTargets(pkg: String): Boolean {
-        val raw = try {
-            prefs.floatingWriteCompatPackages
-        } catch (e: Throwable) {
-            Log.w(TAG, "Failed to get compat packages", e)
-            ""
-        }
-        val rules = raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        // 前缀匹配（包名边界）
-        return rules.any { rule -> pkg == rule || pkg.startsWith("$rule.") }
     }
 
     private fun logFloatTypewriterSubmit(

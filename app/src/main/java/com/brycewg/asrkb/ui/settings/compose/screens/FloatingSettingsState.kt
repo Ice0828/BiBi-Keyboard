@@ -11,6 +11,7 @@ import com.brycewg.asrkb.R
 import com.brycewg.asrkb.imebridge.ImeBridgeClient
 import com.brycewg.asrkb.imebridge.ImeBridgeContract
 import com.brycewg.asrkb.imebridge.ImeBridgeResult
+import com.brycewg.asrkb.store.FloatingBallGestureBindings
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.ui.floating.FloatingServiceManager
 import com.brycewg.asrkb.ui.setup.isAccessibilityServiceEnabled as isAccessibilityServiceListed
@@ -20,8 +21,7 @@ private const val FLOATING_SETTINGS_STATE_TAG = "FloatingSettingsState"
 internal data class FloatingSettingsUiState(
     val asrEnabled: Boolean,
     val onlyWhenImeVisible: Boolean,
-    val holdToRecordEnabled: Boolean,
-    val directDragEnabled: Boolean,
+    val gestureBindings: FloatingBallGestureBindings,
     val recordingScreenAnimEnabled: Boolean,
     val alphaPercent: Float,
     val sizeDp: Int,
@@ -32,17 +32,13 @@ internal data class FloatingSettingsUiState(
     val shakeRecordingEnabled: Boolean,
     val shakeRecordingSensitivity: String,
     val floatingRecordingFeedbackMode: Prefs.RecordingFeedbackMode,
-    val writeCompatEnabled: Boolean,
-    val writePasteEnabled: Boolean,
-    val a11yAndroid13ApiEnabled: Boolean,
     val imeBridgeEnabled: Boolean
 ) {
     companion object {
         val placeholder: FloatingSettingsUiState = FloatingSettingsUiState(
             asrEnabled = false,
             onlyWhenImeVisible = false,
-            holdToRecordEnabled = false,
-            directDragEnabled = false,
+            gestureBindings = FloatingBallGestureBindings.Default,
             recordingScreenAnimEnabled = true,
             alphaPercent = 100f,
             sizeDp = 56,
@@ -53,17 +49,13 @@ internal data class FloatingSettingsUiState(
             shakeRecordingEnabled = false,
             shakeRecordingSensitivity = Prefs.ShakeRecordingSensitivity.DEFAULT.id,
             floatingRecordingFeedbackMode = Prefs.RecordingFeedbackMode.OFF,
-            writeCompatEnabled = false,
-            writePasteEnabled = false,
-            a11yAndroid13ApiEnabled = false,
             imeBridgeEnabled = false
         )
 
         fun fromPrefs(prefs: Prefs): FloatingSettingsUiState = FloatingSettingsUiState(
             asrEnabled = prefs.floatingAsrEnabled,
             onlyWhenImeVisible = prefs.floatingSwitcherOnlyWhenImeVisible,
-            holdToRecordEnabled = prefs.floatingBallHoldToRecordEnabled,
-            directDragEnabled = prefs.floatingBallDirectDragEnabled,
+            gestureBindings = prefs.floatingBallGestureBindings,
             recordingScreenAnimEnabled = prefs.floatingRecordingScreenAnimEnabled,
             alphaPercent = (prefs.floatingSwitcherAlpha * 100f).coerceIn(30f, 100f),
             sizeDp = prefs.floatingBallSizeDp,
@@ -74,9 +66,6 @@ internal data class FloatingSettingsUiState(
             shakeRecordingEnabled = prefs.shakeRecordingEnabled,
             shakeRecordingSensitivity = prefs.shakeRecordingSensitivity,
             floatingRecordingFeedbackMode = prefs.floatingRecordingFeedbackMode,
-            writeCompatEnabled = prefs.floatingWriteTextCompatEnabled,
-            writePasteEnabled = prefs.floatingWriteTextPasteEnabled,
-            a11yAndroid13ApiEnabled = prefs.floatingA11yAndroid13ApiEnabled,
             imeBridgeEnabled = prefs.floatingImeBridgeEnabled
         )
     }
@@ -194,20 +183,6 @@ private fun formatImeBridgeLastFailure(context: Context, lastError: String?): St
 private fun Context.yesNo(value: Boolean): String = getString(
     if (value) R.string.status_floating_ime_bridge_yes else R.string.status_floating_ime_bridge_no
 )
-
-internal data class FloatingSettingsPrefsSnapshot(
-    val uiState: FloatingSettingsUiState,
-    val compatPackages: String,
-    val pastePackages: String
-) {
-    companion object {
-        fun fromPrefs(prefs: Prefs): FloatingSettingsPrefsSnapshot = FloatingSettingsPrefsSnapshot(
-            uiState = FloatingSettingsUiState.fromPrefs(prefs),
-            compatPackages = prefs.floatingWriteCompatPackages,
-            pastePackages = prefs.floatingWritePastePackages
-        )
-    }
-}
 
 internal enum class FloatingPermissionRequest {
     Overlay,

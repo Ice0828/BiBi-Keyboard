@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.core.content.edit
 import com.brycewg.asrkb.asr.LlmReasoningThreshold
 import com.brycewg.asrkb.asr.LlmVendor
-import com.brycewg.asrkb.asr.ReasoningMode
 import kotlinx.serialization.json.Json
 
 /**
@@ -135,26 +134,20 @@ internal object PrefsLlmVendorStore {
         sp.edit { putString(key, raw.trim()) }
     }
 
-    private fun getStoredLlmVendorReasoningParamsOnJson(sp: SharedPreferences, vendor: LlmVendor): String {
+    fun getLlmVendorReasoningParamsOnJson(sp: SharedPreferences, vendor: LlmVendor): String {
         val key = "llm_vendor_${vendor.id}_reasoning_on_json"
         return sp.getString(key, "") ?: ""
     }
-
-    fun getLlmVendorReasoningParamsOnJson(sp: SharedPreferences, vendor: LlmVendor): String = getStoredLlmVendorReasoningParamsOnJson(sp, vendor)
-        .ifBlank { defaultReasoningParamsOnJson(vendor) }
 
     fun setLlmVendorReasoningParamsOnJson(sp: SharedPreferences, vendor: LlmVendor, json: String) {
         val key = "llm_vendor_${vendor.id}_reasoning_on_json"
         sp.edit { putString(key, json.trim()) }
     }
 
-    private fun getStoredLlmVendorReasoningParamsOffJson(sp: SharedPreferences, vendor: LlmVendor): String {
+    fun getLlmVendorReasoningParamsOffJson(sp: SharedPreferences, vendor: LlmVendor): String {
         val key = "llm_vendor_${vendor.id}_reasoning_off_json"
         return sp.getString(key, "") ?: ""
     }
-
-    fun getLlmVendorReasoningParamsOffJson(sp: SharedPreferences, vendor: LlmVendor): String = getStoredLlmVendorReasoningParamsOffJson(sp, vendor)
-        .ifBlank { defaultReasoningParamsOffJson(vendor) }
 
     fun setLlmVendorReasoningParamsOffJson(sp: SharedPreferences, vendor: LlmVendor, json: String) {
         val key = "llm_vendor_${vendor.id}_reasoning_off_json"
@@ -177,15 +170,7 @@ internal object PrefsLlmVendorStore {
         customProviderId: String? = null
     ): Prefs.EffectiveLlmConfig? = when (vendor) {
         LlmVendor.TYPESAFE -> {
-            val configured = when (prefs.jevClassifierProvider) {
-                JevClassifierProvider.TYPESAFE -> prefs.jevTypesafeApiKey.isNotBlank()
-                JevClassifierProvider.OPENROUTER -> prefs.jevOpenRouterApiKey.isNotBlank()
-                JevClassifierProvider.CLOUDFLARE -> prefs.jevCloudflareApiKey.isNotBlank() &&
-                    prefs.jevCloudflareAccountId.isNotBlank()
-                JevClassifierProvider.CUSTOM -> prefs.jevCustomEndpoint.isNotBlank() &&
-                    prefs.jevCustomApiKey.isNotBlank() &&
-                    prefs.jevCustomModel.isNotBlank()
-            }
+            val configured = prefs.jevClassifierProvider.isConfigured(prefs)
             if (!configured) {
                 null
             } else {
@@ -224,12 +209,7 @@ internal object PrefsLlmVendorStore {
                         temperature = getLlmVendorTemperature(sp, LlmVendor.SF_FREE),
                         vendor = vendor,
                         reasoningCharThreshold = getLlmVendorReasoningCharThreshold(sp, vendor),
-                        useCustomReasoningParams = resolveUseCustomReasoningParams(
-                            sp,
-                            vendor,
-                            model,
-                            prefs.sfFreeLlmUsePaidKey
-                        ),
+                        useCustomReasoningParams = getLlmVendorCustomReasoningParamsEnabled(sp, vendor),
                         reasoningParamsOnJson = getLlmVendorReasoningParamsOnJson(sp, vendor),
                         reasoningParamsOffJson = getLlmVendorReasoningParamsOffJson(sp, vendor)
                     )
@@ -244,12 +224,7 @@ internal object PrefsLlmVendorStore {
                     temperature = Prefs.DEFAULT_LLM_TEMPERATURE,
                     vendor = vendor,
                     reasoningCharThreshold = getLlmVendorReasoningCharThreshold(sp, vendor),
-                    useCustomReasoningParams = resolveUseCustomReasoningParams(
-                        sp,
-                        vendor,
-                        model,
-                        prefs.sfFreeLlmUsePaidKey
-                    ),
+                    useCustomReasoningParams = getLlmVendorCustomReasoningParamsEnabled(sp, vendor),
                     reasoningParamsOnJson = getLlmVendorReasoningParamsOnJson(sp, vendor),
                     reasoningParamsOffJson = getLlmVendorReasoningParamsOffJson(sp, vendor)
                 )
@@ -293,57 +268,11 @@ internal object PrefsLlmVendorStore {
                     temperature = getLlmVendorTemperature(sp, vendor),
                     vendor = vendor,
                     reasoningCharThreshold = getLlmVendorReasoningCharThreshold(sp, vendor),
-                    useCustomReasoningParams = resolveUseCustomReasoningParams(
-                        sp,
-                        vendor,
-                        model,
-                        prefs.sfFreeLlmUsePaidKey
-                    ),
+                    useCustomReasoningParams = getLlmVendorCustomReasoningParamsEnabled(sp, vendor),
                     reasoningParamsOnJson = getLlmVendorReasoningParamsOnJson(sp, vendor),
                     reasoningParamsOffJson = getLlmVendorReasoningParamsOffJson(sp, vendor)
                 )
             }
         }
-    }
-
-    private fun defaultReasoningParamsOnJson(vendor: LlmVendor): String = when (vendor.reasoningMode) {
-        ReasoningMode.ENABLE_THINKING -> """{"enable_thinking":true}"""
-        ReasoningMode.THINKING_TYPE -> """{"thinking":{"type":"enabled"}}"""
-        ReasoningMode.REASONING_EFFORT -> """{"reasoning_effort":"medium"}"""
-        ReasoningMode.MODEL_SELECTION,
-        ReasoningMode.NONE -> Prefs.DEFAULT_CUSTOM_REASONING_PARAMS_ON_JSON
-    }
-
-    private fun defaultReasoningParamsOffJson(vendor: LlmVendor): String = when (vendor) {
-        LlmVendor.CEREBRAS -> """{"reasoning_effort":"low"}"""
-        else -> when (vendor.reasoningMode) {
-            ReasoningMode.ENABLE_THINKING -> """{"enable_thinking":false}"""
-            ReasoningMode.THINKING_TYPE -> """{"thinking":{"type":"disabled"}}"""
-            ReasoningMode.REASONING_EFFORT -> """{"reasoning_effort":"none"}"""
-            ReasoningMode.MODEL_SELECTION,
-            ReasoningMode.NONE -> Prefs.DEFAULT_CUSTOM_REASONING_PARAMS_OFF_JSON
-        }
-    }
-
-    private fun resolveUseCustomReasoningParams(
-        sp: SharedPreferences,
-        vendor: LlmVendor,
-        model: String,
-        sfFreeLlmUsePaidKey: Boolean
-    ): Boolean {
-        if (isBuiltinLlmPresetModel(vendor, model, sfFreeLlmUsePaidKey)) return false
-        return getLlmVendorCustomReasoningParamsEnabled(sp, vendor)
-    }
-
-    private fun isBuiltinLlmPresetModel(
-        vendor: LlmVendor,
-        model: String,
-        sfFreeLlmUsePaidKey: Boolean
-    ): Boolean {
-        if (model.isBlank()) return false
-        if (vendor == LlmVendor.SF_FREE && !sfFreeLlmUsePaidKey) {
-            return Prefs.SF_FREE_LLM_MODELS.contains(model)
-        }
-        return vendor.models.contains(model)
     }
 }

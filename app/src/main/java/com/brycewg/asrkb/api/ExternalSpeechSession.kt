@@ -28,11 +28,15 @@ import com.brycewg.asrkb.store.recordPrimaryAsrRuntimeRequestIfSuccessful
 import com.brycewg.asrkb.util.TypewriterTextAnimator
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 internal interface ExternalSpeechCallbacks {
@@ -71,7 +75,8 @@ internal class ExternalSpeechSession(
     private val id: Int,
     private val context: Context,
     private val prefs: Prefs,
-    private val callbacks: ExternalSpeechCallbacks
+    private val callbacks: ExternalSpeechCallbacks,
+    private val callerControlsStop: Boolean = true
 ) : StreamingAsrEngine.Listener,
     BackupAsrStatusListener {
     var engine: StreamingAsrEngine? = null
@@ -100,6 +105,10 @@ internal class ExternalSpeechSession(
     private var historyRecordId: String = UUID.randomUUID().toString()
     private var historyAudioCapture: AsrHistoryAudioCapture? = null
     private var pushPcmInput: Boolean = false
+    private data class PcmFrame(val bytes: ByteArray, val sampleRate: Int)
+
+    @Volatile private var voxLockInput: Channel<PcmFrame>? = null
+    private var voxLockJob: Job? = null
     private var historyTiming: AsrHistoryTimingRecorder? = null
 
     @Volatile private var processingTimeoutJob: Job? = null
@@ -405,7 +414,7 @@ internal class ExternalSpeechSession(
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to mark session start", t)
         }
-        ensureAutoStopSuppressed()
+        if (callerControlsStop) ensureAutoStopSuppressed()
         engine?.let { startedEngine ->
             historyAudioCapture?.bind(startedEngine as? SessionAudioSourceOwner)
             (startedEngine as? AudioFrameSinkOwner)?.audioFrameSink =
@@ -415,6 +424,38 @@ internal class ExternalSpeechSession(
             com.brycewg.asrkb.translation.TranslationPreload.onRecordingStarted(context, prefs)
             preloadLocalAsrForImmediateUse(context, prefs)
             startedEngine.start()
+            if (pushPcmInput && prefs.audioQualityMode == AudioQualityMode.SpeakerExtraction) {
+                startVoxLockInput(startedEngine as ExternalPcmConsumer)
+            }
+        }
+    }
+
+    private fun startVoxLockInput(consumer: ExternalPcmConsumer) {
+        val model = prefs.voxLockModel
+        val input = Channel<PcmFrame>(capacity = 128)
+        voxLockInput = input
+        voxLockJob = sessionScope.launch {
+            try {
+                input.receiveAsFlow()
+                    .map { resamplePcm16Mono(it.bytes, it.sampleRate, VoxLock.SAMPLE_RATE) }
+                    .extractSpeaker(context, prefs, model, VoxLock.SAMPLE_RATE)
+                    .collect { consumer.appendPcm(it, VoxLock.SAMPLE_RATE, 1) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLogManager.logError("audio", "voxlock_push_failed", data = mapOf("errorType" to e.javaClass.simpleName))
+                reportVoxLockInputError(e.message.orEmpty())
+            } finally {
+                input.cancel()
+            }
+        }
+    }
+
+    private fun reportVoxLockInputError(reason: String) {
+        sessionScope.launch(Dispatchers.Main) {
+            if (canceled || terminalGate.isFinished) return@launch
+            onError(context.getString(R.string.error_audio_error, reason))
+            engine?.cancelSession()
         }
     }
 
@@ -442,13 +483,22 @@ internal class ExternalSpeechSession(
         }
         markLocalModelProcessingStartIfNeeded()
         scheduleProcessingTimeoutIfNeeded()
-        engine?.stop()
+        val input = voxLockInput
+        if (input == null) {
+            engine?.stop()
+        } else if (input.close()) {
+            sessionScope.launch(Dispatchers.Main) {
+                voxLockJob?.join()
+                if (!canceled && !terminalGate.isFinished) engine?.stop()
+            }
+        }
         safe { callbacks.onState(id, STATE_PROCESSING, "processing") }
     }
 
     fun cancel() {
         if (canceled) return
         canceled = true
+        voxLockJob?.cancel()
         terminalGate.markFinished()
         releaseAutoStopSuppression()
         cancelLocalModelReadyWait()
@@ -461,9 +511,9 @@ internal class ExternalSpeechSession(
         historyAudioCapture = null
         (engine as? AudioFrameSinkOwner)?.audioFrameSink = null
         try {
-            engine?.stop()
+            engine?.cancelSession()
         } catch (t: Throwable) {
-            Log.w(TAG, "Engine stop failed on cancel", t)
+            Log.w(TAG, "Engine cancel failed", t)
         }
         safe { callbacks.onState(id, STATE_IDLE, "canceled") }
         try {
@@ -485,6 +535,17 @@ internal class ExternalSpeechSession(
                 lastAudioMsForStats = (pcmBytesForStats * 1000L / denom).coerceAtLeast(0L)
             }
         }
+        val input = voxLockInput
+        if (input != null) {
+            if (sampleRate > 0 && channels == 1 && pcm.isNotEmpty()) {
+                val sent = input.trySend(PcmFrame(pcm, sampleRate))
+                if (sent.isFailure && !sent.isClosed) {
+                    voxLockJob?.cancel()
+                    reportVoxLockInputError(context.getString(R.string.voxlock_input_overload))
+                }
+            }
+            return
+        }
         try {
             e.appendPcm(pcm, sampleRate, channels)
         } catch (t: Throwable) {
@@ -494,6 +555,7 @@ internal class ExternalSpeechSession(
 
     override fun onFinal(text: String) {
         if (canceled || !terminalGate.tryFinish()) return
+        voxLockInput?.cancel()
         releaseAutoStopSuppression()
         transitionAudioInputToRecognition()
         historyTiming?.end(AsrHistoryTimingStage.RECOGNITION)
@@ -880,6 +942,7 @@ internal class ExternalSpeechSession(
 
     override fun onError(message: String) {
         if (canceled || !terminalGate.tryFinish()) return
+        voxLockInput?.cancel()
         releaseAutoStopSuppression()
         processingEndUptimeMs = SystemClock.uptimeMillis()
         cancelLocalModelReadyWait()
