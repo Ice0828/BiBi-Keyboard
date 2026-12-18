@@ -482,7 +482,7 @@ internal object DoubaoImeProtocol {
 
 internal object DoubaoImeIdentityStore {
     private const val FILE_NAME = "doubao_ime_credentials.json"
-    private const val REGISTER_URL = "https://log.snssdk.com/service/2/device_register/"
+    private const val REGISTER_URL = "https://log-klink.zijieapi.com/service/2/device_register/"
     private val lock = Any()
     private val secureRandom = SecureRandom()
 
