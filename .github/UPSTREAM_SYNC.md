@@ -9,8 +9,9 @@
 - **自动（每日）**：`.github/workflows/sync-upstream-feature.yml` 每天 UTC 00:30（北京时间 08:30）
   尝试把 `upstream/main` 合入 `feat/doubao-wetype-ime-asr`，排在每日发版检查（UTC 02:00）之前。
   - 无冲突：自动创建普通 merge 提交并推送功能分支（不强推），同时自动关闭历史冲突 issue。
-  - 有冲突：中止合并并让 workflow 失败，列出冲突文件，并创建/更新 issue
-    `Upstream sync conflict on feat/doubao-wetype-ime-asr`。
+  - 有冲突：中止合并并让 workflow 失败，通过 `::error::` 注解与 step summary 列出冲突文件；
+    仓库启用 Issues 时还会创建/更新 issue `Upstream sync conflict on feat/doubao-wetype-ime-asr`
+    （当前仓库禁用 Issues，因此以 workflow 失败告警为准）。
 - **手动**：每周至少检查一次同步状态；上游发布新 Release 前可手动触发
   `workflow_dispatch`（`.github/workflows/sync-upstream-feature.yml`）或本地执行同样合并。
 - **冲突处理**：在功能分支解决冲突、优先保留上游新结构再把 fork 的最小代码挂回，验证

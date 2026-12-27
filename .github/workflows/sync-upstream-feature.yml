@@ -55,6 +55,7 @@ jobs:
           git checkout -B "$FEATURE_BRANCH" "origin/$FEATURE_BRANCH"
 
           issue_title="Upstream sync conflict on $FEATURE_BRANCH"
+          issues_enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_issues' 2>/dev/null || echo false)
 
           if git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
             echo "Feature branch already contains upstream/$UPSTREAM_REF ($UPSTREAM_SHA)."
@@ -80,13 +81,15 @@ jobs:
               echo "- Upstream commit: $UPSTREAM_SHA"
               echo "- Result: merged and pushed $MERGED_SHA"
             } >> "$GITHUB_STEP_SUMMARY"
-            # 上次遗留的冲突 issue 若存在，自动关闭
-            OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-              --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
-              | head -n 1 || true)
-            if [ -n "$OPEN_ISSUE" ]; then
-              gh issue close "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" \
-                --comment "Resolved automatically: upstream/$UPSTREAM_REF ($UPSTREAM_SHA) merged into $FEATURE_BRANCH at $MERGED_SHA. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+            # 上次遗留的冲突 issue 若存在，自动关闭（仅仓库启用 Issues 时）
+            if [ "$issues_enabled" = "true" ]; then
+              OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+                --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
+                | head -n 1 || true)
+              if [ -n "$OPEN_ISSUE" ]; then
+                gh issue close "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" \
+                  --comment "Resolved automatically: upstream/$UPSTREAM_REF ($UPSTREAM_SHA) merged into $FEATURE_BRANCH at $MERGED_SHA. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+              fi
             fi
             exit 0
           fi
@@ -107,31 +110,36 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          BODY_FILE=$(mktemp)
-          {
-            echo "Merging upstream/$UPSTREAM_REF ($UPSTREAM_SHA) into $FEATURE_BRANCH failed because of merge conflicts."
-            echo
-            echo "- Upstream commit: $UPSTREAM_SHA"
-            echo "- Feature branch: $FEATURE_BRANCH"
-            echo "- Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo
-            echo "Conflicting files:"
-            echo '```text'
-            echo "$CONFLICT_FILES"
-            echo '```'
-            echo
-            echo "Resolve locally with: git checkout $FEATURE_BRANCH && git merge upstream/$UPSTREAM_REF"
-            echo "Then run ./gradlew assembleDebug assembleRelease ktlintCheck, push to $FEATURE_BRANCH, and close this issue."
-            echo "The daily release workflow will keep failing until this is resolved."
-          } > "$BODY_FILE"
+          if [ "$issues_enabled" = "true" ]; then
+            BODY_FILE=$(mktemp)
+            {
+              echo "Merging upstream/$UPSTREAM_REF ($UPSTREAM_SHA) into $FEATURE_BRANCH failed because of merge conflicts."
+              echo
+              echo "- Upstream commit: $UPSTREAM_SHA"
+              echo "- Feature branch: $FEATURE_BRANCH"
+              echo "- Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+              echo
+              echo "Conflicting files:"
+              echo '```text'
+              echo "$CONFLICT_FILES"
+              echo '```'
+              echo
+              echo "Resolve locally with: git checkout $FEATURE_BRANCH && git merge upstream/$UPSTREAM_REF"
+              echo "Then run ./gradlew assembleDebug assembleRelease ktlintCheck, push to $FEATURE_BRANCH, and close this issue."
+              echo "The daily release workflow will keep failing until this is resolved."
+            } > "$BODY_FILE"
 
-          OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-            --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
-            | head -n 1 || true)
-          if [ -n "$OPEN_ISSUE" ]; then
-            gh issue comment "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$BODY_FILE"
+            OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+              --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
+              | head -n 1 || true)
+            if [ -n "$OPEN_ISSUE" ]; then
+              gh issue comment "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$BODY_FILE" \
+                || echo "::warning::Failed to comment on sync conflict issue #$OPEN_ISSUE"
+            elif ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$issue_title" --body-file "$BODY_FILE"; then
+              echo "::warning::Failed to create sync conflict issue; see workflow annotations and step summary."
+            fi
+            rm -f "$BODY_FILE"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$issue_title" --body-file "$BODY_FILE"
+            echo "::warning::Repository Issues are disabled; conflict details are in the workflow annotations, log, and step summary."
           fi
-          rm -f "$BODY_FILE"
           exit 1
