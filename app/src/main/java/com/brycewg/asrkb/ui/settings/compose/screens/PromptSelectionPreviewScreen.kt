@@ -285,16 +285,14 @@ private fun PreviewHistoryCardContent(
 @Composable
 private fun historyMetadata(timestamp: Long, vendorId: String, source: String): String {
     val context = LocalContext.current
-    val vendor = AsrVendorUi.ordered()
-        .firstOrNull { it.id == vendorId }
-        ?.let { AsrVendorUi.name(context, it) }
-        ?: vendorId
+    val vendor = AsrVendorUi.providerName(context, vendorId)
     val date = Date(timestamp)
     val dateText = DateFormat.getMediumDateFormat(context).format(date)
     val timeText = DateFormat.getTimeFormat(context).format(date)
     val sourceLabel = when (source) {
         "floating" -> stringResource(R.string.source_floating_full)
         "external" -> stringResource(R.string.source_external_full)
+        "remote" -> stringResource(R.string.source_remote_full)
         "ime" -> stringResource(R.string.source_ime_full)
         else -> source
     }

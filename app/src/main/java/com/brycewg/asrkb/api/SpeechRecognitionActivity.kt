@@ -11,7 +11,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,11 +35,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.ui.BibiViewThemes
+import com.brycewg.asrkb.ui.WindowInsetsHelper
 import com.brycewg.asrkb.ui.floatingball.RecordingRibbonOverlayView
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsDialogAction
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsDialogActionRow
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsTheme
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
+import com.brycewg.asrkb.ui.settings.compose.core.ProvideAppUiScale
 import com.brycewg.asrkb.ui.settings.compose.core.SettingsLayoutMetrics
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -64,7 +65,7 @@ internal class SpeechRecognitionActivity :
             finish()
             return
         }
-        enableEdgeToEdge()
+        WindowInsetsHelper.configureEdgeToEdge(window)
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(0.36f)
         val theme = BibiViewThemes.resolve(this, prefs)
@@ -72,9 +73,12 @@ internal class SpeechRecognitionActivity :
         onBackPressedDispatcher.addCallback(this) { cancelRecognition() }
         val mode = BibiUiMode.fromId(prefs.settingsUiMode)
         val themeMode = prefs.settingsThemeMode
+        val pageScale = prefs.settingsPageScale
         setContent {
             BibiSettingsTheme(mode, themeMode, useMiuixScaffold = false) {
-                RecognitionPanel(mode)
+                ProvideAppUiScale(pageScale) {
+                    RecognitionPanel(mode)
+                }
             }
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

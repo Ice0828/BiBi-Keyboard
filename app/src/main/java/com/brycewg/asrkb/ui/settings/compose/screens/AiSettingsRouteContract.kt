@@ -27,8 +27,10 @@ internal data class AiSettingsRouteState(
     val activeProfile: Prefs.LlmProvider?,
     val activePromptPreset: PromptPreset?,
     val postProcessEnabled: Boolean,
+    val inputContextEnabled: Boolean,
     val typewriterEnabled: Boolean,
     val aiEditPreferLastAsr: Boolean,
+    val aiEditNativeEnabled: Boolean,
     val skipUnderChars: Int,
     val aiEditCustomSystemPromptEnabled: Boolean,
     val aiEditSystemPrompt: String,
@@ -49,8 +51,10 @@ internal data class AiSettingsRouteState(
 
 internal data class AiSettingsRouteActions(
     val onPostProcessEnabledChange: (Boolean) -> Unit,
+    val onInputContextEnabledChange: (Boolean) -> Unit,
     val onTypewriterEnabledChange: (Boolean) -> Unit,
     val onAiEditPreferLastAsrChange: (Boolean) -> Unit,
+    val onAiEditNativeEnabledChange: (Boolean) -> Unit,
     val onSkipUnderCharsChange: (Int) -> Unit,
     val onAiEditCustomSystemPromptEnabledChange: (Boolean) -> Unit,
     val onAiEditSystemPromptChange: (String) -> Unit,
@@ -80,5 +84,6 @@ internal data class AiSettingsRouteActions(
     val onShowCustomModelsPicker: (List<String>) -> Unit,
     val onFetchModels: (String, String, (List<String>) -> Unit) -> Unit,
     val onOpenUrl: (String) -> Unit,
+    val onOpenAppPromptSettings: () -> Unit,
     val onTestLlmCall: () -> Unit
 )

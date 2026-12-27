@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import com.brycewg.asrkb.asr.AsrVendor
 import com.brycewg.asrkb.asr.AudioQualityMode
+import com.brycewg.asrkb.asr.GeminiTranscribeModelCatalog
 import com.brycewg.asrkb.asr.LEGACY_X_ASR_VENDOR_ID
 import com.brycewg.asrkb.asr.VolcAsrModelCatalog
 import com.brycewg.asrkb.asr.VolcLegacyFlags
@@ -76,6 +77,7 @@ internal object PrefsInitTasks {
         normalizeXAsrVariantIfNeeded(sp)
         migrateVolcAsrModelIfNeeded(sp)
         normalizeStepAudioModelIfNeeded(sp)
+        migrateGeminiTranscribeSelectionIfNeeded(sp)
         migrateSiliconFlowAsrModelsIfNeeded(sp)
         migrateFunAsrFromSenseVoiceIfNeeded(sp)
         ensureFunAsrItnDefaultIfMissing(sp)
@@ -120,6 +122,23 @@ internal object PrefsInitTasks {
             if (stored != sp.getString(KEY_STEPAUDIO_MODEL, null)) {
                 sp.edit { putString(KEY_STEPAUDIO_MODEL, stored) }
             }
+        }
+    }
+
+    /** 旧任意 gemTranscribeModel 映射为自定义模型，避免升级后显示成预置项或被重置。 */
+    private fun migrateGeminiTranscribeSelectionIfNeeded(sp: SharedPreferences) {
+        try {
+            val needsCustom = !sp.contains(KEY_GEM_TRANSCRIBE_CUSTOM_MODEL)
+            val needsLive = !sp.contains(KEY_GEM_TRANSCRIBE_LIVE_ENABLED)
+            if (!needsCustom && !needsLive) return
+            val stored = sp.getString(KEY_GEM_TRANSCRIBE_MODEL, null)
+            val custom = stored != null && GeminiTranscribeModelCatalog.isLegacyCustomModel(stored)
+            sp.edit {
+                if (needsCustom) putBoolean(KEY_GEM_TRANSCRIBE_CUSTOM_MODEL, custom)
+                if (needsLive) putBoolean(KEY_GEM_TRANSCRIBE_LIVE_ENABLED, false)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to migrate Gemini Transcribe model selection", t)
         }
     }
 
@@ -535,30 +554,35 @@ internal object PrefsInitTasks {
         try {
             val raw = sp.getString(KEY_VOLC_ASR_MODEL, null)?.trim().orEmpty()
             val known = if (raw.isNotEmpty()) VolcAsrModelCatalog.fromId(raw) else null
-            val (model, reason) = when {
-                known != null -> known to "canonical"
-                raw.isNotEmpty() -> VolcAsrModelCatalog.fromIdOrDefault(raw) to "unknown"
+            val (storedModelId, flagsModelId, reason) = when {
+                known != null -> Triple(known.id, known.id, "canonical")
+                // Preserve unknown non-empty models so history re-recognition can report unsupported.
+                raw.isNotEmpty() -> {
+                    val fallback = VolcAsrModelCatalog.fromIdOrDefault(raw)
+                    Triple(raw, fallback.id, "unknown")
+                }
                 else -> {
                     val streaming = sp.getBoolean(KEY_VOLC_STREAMING_ENABLED, true)
                     val fileStandard = sp.getBoolean(KEY_VOLC_FILE_STANDARD_ENABLED, true)
                     val modelV2 = sp.getBoolean(KEY_VOLC_MODEL_V2_ENABLED, true)
-                    VolcAsrModelCatalog.fromLegacyFlags(streaming, fileStandard, modelV2) to "legacy"
+                    val derived = VolcAsrModelCatalog.fromLegacyFlags(streaming, fileStandard, modelV2)
+                    Triple(derived.id, derived.id, "legacy")
                 }
             }
-            val flags = VolcAsrModelCatalog.legacyFlags(model.id)
+            val flags = VolcAsrModelCatalog.legacyFlags(flagsModelId)
             val flagsMatch = storedVolcLegacyFlagsMatch(sp, flags)
-            if (raw == model.id && flagsMatch && sp.contains(KEY_VOLC_ASR_MODEL)) {
+            if (raw == storedModelId && flagsMatch && sp.contains(KEY_VOLC_ASR_MODEL)) {
                 return
             }
             sp.edit {
-                putString(KEY_VOLC_ASR_MODEL, model.id)
+                putString(KEY_VOLC_ASR_MODEL, storedModelId)
                 putBoolean(KEY_VOLC_STREAMING_ENABLED, flags.streamingEnabled)
                 putBoolean(KEY_VOLC_FILE_STANDARD_ENABLED, flags.fileStandardEnabled)
                 putBoolean(KEY_VOLC_MODEL_V2_ENABLED, flags.modelV2Enabled)
             }
             val logReason = when {
                 reason != "canonical" -> reason
-                raw != model.id -> "normalize"
+                raw != storedModelId -> "normalize"
                 else -> "sync"
             }
             DebugLogManager.logBase(
@@ -566,7 +590,7 @@ internal object PrefsInitTasks {
                 "volc_model_migrated",
                 mapOf(
                     "raw" to raw,
-                    "canonical" to model.id,
+                    "canonical" to storedModelId,
                     "reason" to logReason
                 )
             )

@@ -33,6 +33,7 @@ import com.brycewg.asrkb.ui.settings.compose.core.SettingsActionController
 fun InputSettingsScreen(
     uiMode: BibiUiMode,
     onBack: () -> Unit,
+    onOpenRemoteAsr: () -> Unit,
     actions: SettingsActionController
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -171,6 +172,7 @@ fun InputSettingsScreen(
             },
             onRefreshState = ::refreshState,
             onShowExternalAidlGuideDialog = ::showExternalAidlGuideDialog,
+            onOpenRemoteAsr = onOpenRemoteAsr,
             onApplyExplainedSwitch = { current, target, titleRes, offDescRes, onDescRes, preferenceKey, preCheck, onChanged, write ->
                 applyExplainedSwitch(
                     current = current,
@@ -208,6 +210,11 @@ internal data class InputSettingsUiState(
     val fcitx5ReturnOnSwitcher: Boolean,
     val returnPrevImeOnHide: Boolean,
     val hideRecentTasks: Boolean,
+    val topBarBlurMode: String,
+    val floatingBottomBar: Boolean,
+    val predictiveBack: Boolean,
+    val swipeBack: Boolean,
+    val pageScale: Float,
     val duckMediaOnRecord: Boolean,
     val audioQualityMode: com.brycewg.asrkb.asr.AudioQualityMode,
     val autoCancelEmptyAudioInput: Boolean,
@@ -238,6 +245,11 @@ internal data class InputSettingsUiState(
             fcitx5ReturnOnSwitcher = prefs.fcitx5ReturnOnImeSwitch,
             returnPrevImeOnHide = prefs.returnPrevImeOnHide,
             hideRecentTasks = prefs.hideRecentTaskCard,
+            topBarBlurMode = prefs.settingsTopBarBlurMode.id,
+            floatingBottomBar = prefs.settingsFloatingBottomBarEnabled,
+            predictiveBack = prefs.settingsPredictiveBackEnabled,
+            swipeBack = prefs.settingsSwipeBackEnabled,
+            pageScale = prefs.settingsPageScale,
             duckMediaOnRecord = prefs.duckMediaOnRecordEnabled,
             audioQualityMode = prefs.audioQualityMode,
             autoCancelEmptyAudioInput = prefs.autoCancelEmptyAudioInputEnabled,

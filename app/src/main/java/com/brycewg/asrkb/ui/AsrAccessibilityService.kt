@@ -103,6 +103,17 @@ class AsrAccessibilityService :
             null
         }
 
+        internal fun readCurrentEditorText(): AccessibilityEditorText? = try {
+            instance?.let { service ->
+                service.withDeliveryTarget { node ->
+                    if (service.isEditableLike(node)) AccessibilityEditorText.read(node) else null
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read accessibility editor context", e)
+            null
+        }
+
         internal fun getCurrentEditTarget(): EditTarget? = try {
             instance?.let { service ->
                 service.withDeliveryTarget { node ->
@@ -144,7 +155,7 @@ class AsrAccessibilityService :
         /**
          * 获取当前活动窗口的包名（尽力而为）。
          */
-        private fun getActiveWindowPackage(): String? {
+        internal fun getActiveWindowPackage(): String? {
             val service = instance ?: return null
             return try {
                 val ws = service.windows
@@ -746,7 +757,16 @@ class AsrAccessibilityService :
 
     private fun writeEditedText(target: EditTarget, text: String, compatibilityWrite: Boolean): InsertPath? = withDeliveryTarget { node ->
         if (!matchesEditTarget(node, target, target.start, target.end)) return@withDeliveryTarget null
-        if (target.start != target.end) return@withDeliveryTarget replaceSelection(node, text)
+        if (target.start != target.end) {
+            replaceSelection(node, text)?.let { return@withDeliveryTarget it }
+            if (text.isEmpty()) {
+                val updated = target.text.substring(0, target.start) + target.text.substring(target.end)
+                if (setTextAndCursor(node, updated, target.start)) {
+                    return@withDeliveryTarget InsertPath.SET_TEXT
+                }
+            }
+            return@withDeliveryTarget null
+        }
         if (!compatibilityWrite && setTextAndCursor(node, text, text.length)) {
             return@withDeliveryTarget InsertPath.SET_TEXT
         }
