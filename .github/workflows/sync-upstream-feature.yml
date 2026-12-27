@@ -1,0 +1,137 @@
+name: Sync Upstream into Feature
+
+on:
+  schedule:
+    # 每天 UTC 00:30（北京时间 08:30），在每日发版检查（UTC 02:00）之前，
+    # 先把 upstream/main 合入功能分支，让冲突在日常暴露而不是等到发版失败。
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      feature_branch:
+        description: "Feature branch to sync"
+        type: string
+        default: "feat/doubao-wetype-ime-asr"
+      upstream_ref:
+        description: "Upstream branch/ref to merge"
+        type: string
+        default: "main"
+
+concurrency:
+  group: upstream-feature-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    name: Merge upstream into feature branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream and push feature branch
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FEATURE_BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.feature_branch || 'feat/doubao-wetype-ime-asr' }}
+          UPSTREAM_REF: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.upstream_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git remote get-url upstream >/dev/null 2>&1; then
+            git remote set-url upstream https://github.com/BryceWG/BiBi-Keyboard.git
+          else
+            git remote add upstream https://github.com/BryceWG/BiBi-Keyboard.git
+          fi
+          git fetch upstream "$UPSTREAM_REF"
+          UPSTREAM_SHA=$(git rev-parse FETCH_HEAD)
+          git fetch origin "$FEATURE_BRANCH"
+          git checkout -B "$FEATURE_BRANCH" "origin/$FEATURE_BRANCH"
+
+          issue_title="Upstream sync conflict on $FEATURE_BRANCH"
+
+          if git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
+            echo "Feature branch already contains upstream/$UPSTREAM_REF ($UPSTREAM_SHA)."
+            echo "status=up_to_date" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream -> Feature sync"
+              echo "- Branch: $FEATURE_BRANCH"
+              echo "- Upstream commit: $UPSTREAM_SHA"
+              echo "- Result: already up to date"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if git merge --no-edit "$UPSTREAM_SHA" \
+            -m "Merge upstream/$UPSTREAM_REF ($UPSTREAM_SHA) into $FEATURE_BRANCH"; then
+            MERGED_SHA=$(git rev-parse HEAD)
+            git push origin "HEAD:refs/heads/$FEATURE_BRANCH"
+            echo "status=merged" >> "$GITHUB_OUTPUT"
+            echo "merged_sha=$MERGED_SHA" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream -> Feature sync"
+              echo "- Branch: $FEATURE_BRANCH"
+              echo "- Upstream commit: $UPSTREAM_SHA"
+              echo "- Result: merged and pushed $MERGED_SHA"
+            } >> "$GITHUB_STEP_SUMMARY"
+            # 上次遗留的冲突 issue 若存在，自动关闭
+            OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+              --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
+              | head -n 1 || true)
+            if [ -n "$OPEN_ISSUE" ]; then
+              gh issue close "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" \
+                --comment "Resolved automatically: upstream/$UPSTREAM_REF ($UPSTREAM_SHA) merged into $FEATURE_BRANCH at $MERGED_SHA. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+            fi
+            exit 0
+          fi
+
+          CONFLICT_FILES=$(git diff --name-only --diff-filter=U || true)
+          git merge --abort || true
+          echo "status=conflict" >> "$GITHUB_OUTPUT"
+          echo "::error::Merge conflict while merging upstream/$UPSTREAM_REF ($UPSTREAM_SHA) into $FEATURE_BRANCH. Conflicting files: $(echo "$CONFLICT_FILES" | tr '\n' ' ')"
+          {
+            echo "### Upstream -> Feature sync"
+            echo "- Branch: $FEATURE_BRANCH"
+            echo "- Upstream commit: $UPSTREAM_SHA"
+            echo "- Result: merge conflict"
+            echo
+            echo "Conflicting files:"
+            echo '```text'
+            echo "$CONFLICT_FILES"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          BODY_FILE=$(mktemp)
+          {
+            echo "Merging upstream/$UPSTREAM_REF ($UPSTREAM_SHA) into $FEATURE_BRANCH failed because of merge conflicts."
+            echo
+            echo "- Upstream commit: $UPSTREAM_SHA"
+            echo "- Feature branch: $FEATURE_BRANCH"
+            echo "- Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "Conflicting files:"
+            echo '```text'
+            echo "$CONFLICT_FILES"
+            echo '```'
+            echo
+            echo "Resolve locally with: git checkout $FEATURE_BRANCH && git merge upstream/$UPSTREAM_REF"
+            echo "Then run ./gradlew assembleDebug assembleRelease ktlintCheck, push to $FEATURE_BRANCH, and close this issue."
+            echo "The daily release workflow will keep failing until this is resolved."
+          } > "$BODY_FILE"
+
+          OPEN_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --json number,title --jq ".[] | select(.title == \"$issue_title\") | .number" \
+            | head -n 1 || true)
+          if [ -n "$OPEN_ISSUE" ]; then
+            gh issue comment "$OPEN_ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$BODY_FILE"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$issue_title" --body-file "$BODY_FILE"
+          fi
+          rm -f "$BODY_FILE"
+          exit 1
