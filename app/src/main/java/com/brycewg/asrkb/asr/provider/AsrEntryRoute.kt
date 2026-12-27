@@ -43,6 +43,10 @@ internal sealed interface AsrEntryRoute {
         override val provider: AsrProvider? = null
     ) : AsrEntryRoute
 
+    /**
+     * Non-legacy provider-backed route (JS plugins, local_sherpa, and native built-in providers
+     * that are not mapped to a legacy AsrVendor).
+     */
     data class JsProvider(
         override val providerId: ProviderId,
         override val provider: AsrProvider? = null
@@ -81,6 +85,8 @@ internal fun resolveAsrEntryRoute(prefs: Prefs, configuredProviderId: ProviderId
                     siliconFlowServiceMode = siliconFlowServiceModeForProvider(providerId),
                     provider = provider
                 )
+            } else if (provider.descriptor.supportsPrimaryJsExecution) {
+                AsrEntryRoute.JsProvider(providerId, provider)
             } else {
                 AsrEntryRoute.Unavailable(providerId, AsrEntryUnavailableReason.UNSUPPORTED)
             }

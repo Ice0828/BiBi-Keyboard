@@ -15,6 +15,7 @@ import com.brycewg.asrkb.asr.LlmReasoningThreshold
 import com.brycewg.asrkb.asr.LlmVendor
 import com.brycewg.asrkb.asr.VolcAsrModelCatalog
 import com.brycewg.asrkb.asr.provider.ConfigValue
+import com.brycewg.asrkb.asr.provider.LegacyVendorIdMapper
 import com.brycewg.asrkb.asr.provider.ProviderConfigProfile
 import com.brycewg.asrkb.asr.provider.ProviderConfigProfiles
 import com.brycewg.asrkb.asr.provider.ProviderConfigStore
@@ -254,14 +255,17 @@ internal object PrefsBackup {
         o.put(KEY_JEV_CUSTOM_API_KEY, jevCustomApiKey)
         o.put(KEY_JEV_CUSTOM_MODEL, jevCustomModel)
         // 供应商设置（通用导出）
-        o.put(KEY_ASR_VENDOR, asrVendor.id)
-        o.put(KEY_PRIMARY_PROVIDER_ID, primaryProviderId.value)
+        val primaryProvider = primaryProviderId
+        val backupConfigured = hasConfiguredBackupProviderSelection()
+        val backupProvider = if (backupConfigured) backupProviderId else primaryProvider
+        o.put(KEY_ASR_VENDOR, legacyExportAsrVendorId(primaryProvider))
+        o.put(KEY_PRIMARY_PROVIDER_ID, primaryProvider.value)
         o.put(KEY_BACKUP_ASR_ENABLED, backupAsrEnabled)
-        o.put(KEY_BACKUP_ASR_VENDOR, backupAsrVendor.id)
+        o.put(KEY_BACKUP_ASR_VENDOR, legacyExportAsrVendorId(backupProvider))
         // 新格式用空字符串显式表示“备选跟随主选”；实际备选写入其 ProviderId。
         o.put(
             KEY_BACKUP_PROVIDER_ID,
-            if (hasConfiguredBackupProviderSelection()) backupProviderId.value else ""
+            if (backupConfigured) backupProvider.value else ""
         )
         o.put(
             KEY_HIDDEN_PROVIDER_IDS,
@@ -1007,6 +1011,8 @@ internal object PrefsBackup {
         Log.e(TAG, "Failed to import settings from JSON", e)
         false
     }
+
+    private fun legacyExportAsrVendorId(providerId: ProviderId): String = LegacyVendorIdMapper.legacyVendorFor(providerId)?.id ?: providerId.value
 
     private fun Prefs.applyImportedProviderSelection(
         importedSelection: ProviderConfigBackup.ImportedSelection,

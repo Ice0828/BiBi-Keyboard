@@ -10,6 +10,7 @@ import com.brycewg.asrkb.asr.GeminiTranscribeModelCatalog
 import com.brycewg.asrkb.asr.TencentAsrModelCatalog
 import com.brycewg.asrkb.asr.VolcAsrModelCatalog
 import com.brycewg.asrkb.asr.normalizeCohereLanguageForModel
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
 import com.brycewg.asrkb.asr.provider.ConfigValue
 import com.brycewg.asrkb.asr.provider.LegacyVendorIdMapper
 import com.brycewg.asrkb.asr.provider.ProviderConfigProfile
@@ -1874,14 +1875,15 @@ internal object LegacyProviderConfigMigrator {
 
     private fun mapLegacyVendorId(rawId: String?, freeEnabled: Boolean): ProviderId? {
         val normalized = LegacyVendorIdMapper.normalize(rawId) ?: return null
-        LegacyVendorIdMapper.findProviderId(normalized)?.let { mapped ->
-            return if (mapped == ProviderId.SILICONFLOW && freeEnabled) {
-                ProviderId.SILICONFLOW_FREE
-            } else {
-                mapped
-            }
+        val mapped = AsrProviderRegistry.providerIdForLegacyId(normalized)
+            ?: LegacyVendorIdMapper.findProviderId(normalized)
+            ?: parseProviderIdOrNull(normalized)
+            ?: return null
+        return if (mapped == ProviderId.SILICONFLOW && freeEnabled) {
+            ProviderId.SILICONFLOW_FREE
+        } else {
+            mapped
         }
-        return parseProviderIdOrNull(normalized)
     }
 
     private fun singleProfileConfig(values: Map<String, ConfigValue>): ProviderConfigProfiles {

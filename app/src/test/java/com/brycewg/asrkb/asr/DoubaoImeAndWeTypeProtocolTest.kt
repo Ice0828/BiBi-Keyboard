@@ -1,7 +1,20 @@
 package com.brycewg.asrkb.asr
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.brycewg.asrkb.asr.provider.AsrEntryRoute
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
+import com.brycewg.asrkb.asr.provider.ProviderAvailabilityRequest
+import com.brycewg.asrkb.asr.provider.ProviderCapability
+import com.brycewg.asrkb.asr.provider.ProviderConfigUi
+import com.brycewg.asrkb.asr.provider.ProviderEngineRequest
+import com.brycewg.asrkb.asr.provider.ProviderId
+import com.brycewg.asrkb.asr.provider.ProviderSource
+import com.brycewg.asrkb.asr.provider.isAsrEntryRouteConfigured
+import com.brycewg.asrkb.asr.provider.recordVendorId
+import com.brycewg.asrkb.asr.provider.resolveAsrEntryRoute
+import com.brycewg.asrkb.store.Prefs
 import io.github.jaredmdobson.concentus.OpusApplication
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
@@ -9,13 +22,17 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class DoubaoImeAndWeTypeProtocolTest {
 
     @Test
@@ -319,26 +336,74 @@ class DoubaoImeAndWeTypeProtocolTest {
     }
 
     @Test
-    fun registryModeResolverAndFactoriesWireDoubaoImeAndWeType() {
+    fun zeroConfigImeProvidersRegisterAndRouteThroughProviderPath() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = com.brycewg.asrkb.store.Prefs(context)
+        context.getSharedPreferences("asr_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        val prefs = Prefs(context)
+        val cases = listOf(
+            Triple(ProviderId("doubao_ime"), "doubaoime", DoubaoImeStreamAsrEngine::class.java),
+            Triple(ProviderId("wetype"), "wechat_ime", WeTypeStreamAsrEngine::class.java)
+        )
 
-        for (vendor in listOf(AsrVendor.DoubaoIme, AsrVendor.WeType)) {
-            val descriptor = AsrVendorRegistry.descriptorFor(vendor)
-            assertTrue(AsrVendorCapability.StreamingRecognition in descriptor.capabilities)
-            assertTrue(AsrVendorCapability.NativePushPcmInput in descriptor.capabilities)
-            assertFalse(AsrVendorCapability.FileRecognition in descriptor.capabilities)
-            assertTrue(prefs.hasVendorKeys(vendor))
-            assertTrue(isAsrVendorConfigured(context, prefs, vendor))
+        for ((providerId, alias, engineClass) in cases) {
+            val provider = AsrProviderRegistry.findById(providerId)
+            assertNotNull("Provider $providerId should be registered", provider)
+            val descriptor = requireNotNull(provider).descriptor
+            assertEquals(ProviderSource.NATIVE_BUILTIN, descriptor.source)
+            assertTrue(ProviderCapability.STREAMING in descriptor.capabilities)
+            assertTrue(ProviderCapability.BACKUP_CANDIDATE in descriptor.capabilities)
+            assertFalse(ProviderCapability.BATCH in descriptor.capabilities)
+            assertTrue(alias in descriptor.legacyIds)
+            assertTrue(descriptor.configUi is ProviderConfigUi.NativeScreen)
+            assertTrue(descriptor.displayName.hasContent)
+            assertTrue(provider.isAvailable(ProviderAvailabilityRequest(providerId, context)))
 
-            val direct = AsrEngineModeResolver.resolve(vendor, AsrEngineInvocationMode.DirectMicrophoneCapture)
-            val push = AsrEngineModeResolver.resolve(vendor, AsrEngineInvocationMode.PushPcm)
-            assertSame(AsrResolvedEngineMode.DirectStream, direct.mode)
-            assertSame(AsrResolvedEngineMode.PushPcmNativeStream, push.mode)
+            val request = ProviderEngineRequest(
+                providerId = providerId,
+                context = context,
+                scope = this,
+                listener = object : StreamingAsrEngine.Listener {
+                    override fun onFinal(text: String) = Unit
+                    override fun onError(message: String) = Unit
+                },
+                externalPcm = true
+            )
+            assertNull(provider.createBatchRecognizer(request))
+            val engine = provider.createStreamingEngine(request)
+            assertNotNull(engine)
+            assertTrue(engineClass.isInstance(engine))
 
-            val route = AsrRecordedAudioRouteResolver.resolve(context, prefs, vendor)
-            assertSame(AsrRecordedAudioRouteKind.ReplayStream, route.kind)
-            assertTrue(route.canContinue)
+            prefs.primaryProviderId = providerId
+            prefs.backupAsrEnabled = false
+            val route = resolveAsrEntryRoute(prefs, providerId)
+            val providerRoute = route as? AsrEntryRoute.JsProvider
+            assertNotNull("Route for $providerId should use the provider path", providerRoute)
+            assertEquals(providerId, providerRoute?.providerId)
+            assertSame(provider, providerRoute?.provider)
+            assertEquals(providerId.value, route.recordVendorId())
+            assertTrue(isAsrEntryRouteConfigured(context, prefs, route))
+
+            val replay = AsrRecordedAudioRouteResolver.resolve(context, prefs)
+            assertSame(AsrRecordedAudioRouteKind.ReplayStream, replay.kind)
+            assertTrue(replay.canContinue)
+            assertEquals(providerId, replay.providerId)
         }
+
+        prefs.primaryProviderId = ProviderId("wetype")
+        prefs.backupAsrEnabled = true
+        prefs.backupProviderId = ProviderId("doubao_ime")
+        val plan = AsrParallelEngineFactory().resolvePlan(
+            context = context,
+            prefs = prefs,
+            primaryProviderId = ProviderId("wetype"),
+            backupProviderId = ProviderId("doubao_ime")
+        )
+        assertNotNull(plan)
+        assertEquals(AsrParallelEngineDecision.UseParallel, plan?.decision)
+        assertEquals("wetype", plan?.primaryLeg?.recordId)
+        assertEquals("doubao_ime", plan?.backupLeg?.recordId)
     }
 }

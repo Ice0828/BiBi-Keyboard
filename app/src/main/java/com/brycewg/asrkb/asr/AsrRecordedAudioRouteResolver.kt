@@ -154,7 +154,7 @@ internal object AsrRecordedAudioRouteResolver {
             is AsrEntryRoute.JsProvider ->
                 resolveJsProvider(context, snapshot, routes)
             is AsrEntryRoute.Legacy ->
-                resolveLegacyProvider(snapshot, routes)
+                resolveGenericFile(snapshot, routes)
         }
         if (decision.canContinue && !isPrimaryRouteConfigured(context, prefs, primaryRoute)) {
             return decision.copy(
@@ -167,31 +167,6 @@ internal object AsrRecordedAudioRouteResolver {
         }
         if (!decision.canContinue) return decision
         return applyRecordedAudioBackupModelOverride(context, decision)
-    }
-
-    private fun resolveLegacyProvider(
-        snapshot: AsrEngineModePreferences,
-        routes: RouteContext
-    ): AsrRecordedAudioRouteDecision {
-        val descriptor = routes.primaryRoute.provider?.descriptor
-            ?: AsrProviderRegistry.descriptorFor(routes.primaryRoute.providerId)
-        val streamingOnly = descriptor != null &&
-            ProviderCapability.BATCH !in descriptor.capabilities &&
-            ProviderCapability.STREAMING in descriptor.capabilities
-        if (!streamingOnly) return resolveGenericFile(snapshot, routes)
-        val label = routes.routeLabel
-        return routes.decision(
-            kind = AsrRecordedAudioRouteKind.ReplayStream,
-            reasonCode = REASON_REPLAY_STREAM,
-            canContinue = true,
-            noticeKey = NOTICE_SUPPORTED_STREAM_ONLY,
-            currentModelKey = null,
-            fallbackModelKey = null,
-            currentEngineLabel = label,
-            fallbackEngineLabel = label,
-            modePreferences = fileModePreferences(snapshot),
-            modelOverride = AsrRequestModelOverride()
-        )
     }
 
     private fun resolveJsProvider(
@@ -497,7 +472,6 @@ private fun AsrParallelEngineDecision.toBackupPolicyDecision(): AsrBackupPolicyD
 }
 
 private const val NOTICE_GENERIC_FILE = "history_rerecognition_supported_generic_file_v1"
-private const val NOTICE_SUPPORTED_STREAM_ONLY = "history_rerecognition_supported_xasr_stream_v1"
 private const val NOTICE_UNAVAILABLE_CREDENTIALS =
     "history_rerecognition_unavailable_credentials_v1"
 private const val NOTICE_UNSUPPORTED_PROVIDER =

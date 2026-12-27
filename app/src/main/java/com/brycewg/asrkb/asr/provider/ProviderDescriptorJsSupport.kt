@@ -31,13 +31,25 @@ internal val ProviderDescriptor.supportsBatchOnlyJsExecution: Boolean
         ProviderCapability.BATCH in capabilities &&
         ProviderCapability.STREAMING !in capabilities
 
-/** Primary picker and route eligibility for plugin providers (JS online or local_sherpa). */
-internal val ProviderDescriptor.supportsPrimaryJsExecution: Boolean
-    get() = supportsJsExecution || supportsLocalSherpaExecution
+/** Native Kotlin provider without a legacy AsrVendor binding routed through the provider path. */
+internal val ProviderDescriptor.supportsNativeProviderExecution: Boolean
+    get() = source == ProviderSource.NATIVE_BUILTIN &&
+        LegacyVendorIdMapper.legacyVendorFor(id) == null &&
+        (
+            ProviderCapability.BATCH in capabilities ||
+                ProviderCapability.STREAMING in capabilities
+            )
 
 /**
- * Backup eligibility for JS providers: any wired JS execution mode and explicit manifest opt-in.
- * Primary selection does not require this predicate.
+ * Primary picker and route eligibility for provider-backed engines (JS online, local_sherpa,
+ * and native built-ins that are not backed by a legacy AsrVendor entry).
+ */
+internal val ProviderDescriptor.supportsPrimaryJsExecution: Boolean
+    get() = supportsJsExecution || supportsLocalSherpaExecution || supportsNativeProviderExecution
+
+/**
+ * Backup eligibility for provider-backed engines: any wired execution mode and explicit
+ * BACKUP_CANDIDATE opt-in. Primary selection does not require this predicate.
  */
 internal val ProviderDescriptor.supportsBackupJsExecution: Boolean
     get() = supportsPrimaryJsExecution && ProviderCapability.BACKUP_CANDIDATE in capabilities

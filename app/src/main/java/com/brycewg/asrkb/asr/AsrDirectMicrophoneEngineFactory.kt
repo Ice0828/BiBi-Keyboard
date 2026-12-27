@@ -84,9 +84,7 @@ internal enum class AsrDirectMicrophoneEngineConstructorKey(
     val family: AsrDirectMicrophoneEngineFamily
 ) {
     FileRecognizer("SharedFileRecognizer", AsrDirectMicrophoneEngineFamily.File),
-    XAsrStream("XAsrStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
-    DoubaoImeStream("DoubaoImeStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream),
-    WeTypeStream("WeTypeStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream)
+    XAsrStream("XAsrStreamAsrEngine", AsrDirectMicrophoneEngineFamily.Stream)
 }
 
 internal class AsrDirectMicrophoneEngineFactory(
@@ -233,8 +231,6 @@ internal class AsrDirectMicrophoneEngineFactory(
         resolution: AsrEngineModeResolution
     ): AsrDirectMicrophoneEngineConstructorKey = when (resolution.vendor) {
         AsrVendor.XAsr -> error("X-ASR has no direct file engine")
-        AsrVendor.DoubaoIme -> error("Doubao IME has no direct file engine")
-        AsrVendor.WeType -> error("WeType has no direct file engine")
         else -> AsrDirectMicrophoneEngineConstructorKey.FileRecognizer
     }
 
@@ -257,8 +253,6 @@ internal class AsrDirectMicrophoneEngineFactory(
         vendor: AsrVendor
     ): AsrDirectMicrophoneEngineConstructorKey = when (vendor) {
         AsrVendor.XAsr -> AsrDirectMicrophoneEngineConstructorKey.XAsrStream
-        AsrVendor.DoubaoIme -> AsrDirectMicrophoneEngineConstructorKey.DoubaoImeStream
-        AsrVendor.WeType -> AsrDirectMicrophoneEngineConstructorKey.WeTypeStream
         else -> error("$vendor has no direct stream engine")
     }
 
@@ -330,10 +324,6 @@ internal object RealAsrDirectMicrophoneEngineConstructorTable : AsrDirectMicroph
             )
         AsrDirectMicrophoneEngineConstructorKey.XAsrStream ->
             XAsrStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
-        AsrDirectMicrophoneEngineConstructorKey.DoubaoImeStream ->
-            DoubaoImeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
-        AsrDirectMicrophoneEngineConstructorKey.WeTypeStream ->
-            WeTypeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener)
     }
 }
 

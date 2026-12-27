@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.os.SystemClock
 import android.util.Log
 import com.brycewg.asrkb.R
+import com.brycewg.asrkb.asr.provider.ProviderCapability
 import com.brycewg.asrkb.asr.provider.ProviderHotword
 import com.brycewg.asrkb.asr.provider.ProviderRequestSource
 import com.brycewg.asrkb.asr.provider.buildProviderEngineRequest
@@ -740,7 +741,13 @@ class ParallelAsrEngine(
     }
 
     private fun isPrimaryNativeOrLocalStreamForSwitch(): Boolean = try {
-        val vendor = resolvedPrimaryLeg().vendor ?: return false
+        val leg = resolvedPrimaryLeg()
+        val vendor = leg.vendor
+        if (vendor == null) {
+            val provider = leg.provider ?: return false
+            if (leg.providerId != provider.descriptor.id) return false
+            return ProviderCapability.STREAMING in provider.descriptor.capabilities
+        }
         when (
             pushPcmEngineFactory.resolvePlan(
                 vendor = vendor,

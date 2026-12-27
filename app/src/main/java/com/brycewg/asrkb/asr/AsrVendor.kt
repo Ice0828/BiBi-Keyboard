@@ -24,9 +24,7 @@ enum class AsrVendor(val id: String) {
     XAsr("x_asr"),
     MiMo("mimo"),
     Tencent("tencent"),
-    DeepSeek("deepseek"),
-    DoubaoIme("doubao_ime"),
-    WeType("wetype");
+    DeepSeek("deepseek");
 
     companion object {
         fun fromId(id: String?): AsrVendor = AsrVendorRegistry.vendorFromIdOrNull(id) ?: Volc

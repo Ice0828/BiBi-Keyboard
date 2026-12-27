@@ -206,8 +206,6 @@ internal object AsrEngineModeResolver {
         AsrVendor.XAsr -> true
         AsrVendor.Tencent -> tencentStreamingEnabled
         AsrVendor.Gemini -> geminiStreamingEnabled
-        AsrVendor.DoubaoIme,
-        AsrVendor.WeType -> true
         else -> false
     }
 

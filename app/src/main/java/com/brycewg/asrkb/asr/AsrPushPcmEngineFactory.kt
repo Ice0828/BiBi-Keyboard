@@ -64,9 +64,7 @@ internal enum class AsrPushPcmEngineConstructorKey(
     val family: AsrPushPcmEngineFamily
 ) {
     GenericFileAdapter("GenericPushFileAsrAdapter", AsrPushPcmEngineFamily.FileAdapter),
-    XAsrStream("XAsrStreamAsrEngine", AsrPushPcmEngineFamily.LocalStream),
-    DoubaoImeStream("DoubaoImeStreamAsrEngine", AsrPushPcmEngineFamily.NativeStream),
-    WeTypeStream("WeTypeStreamAsrEngine", AsrPushPcmEngineFamily.NativeStream)
+    XAsrStream("XAsrStreamAsrEngine", AsrPushPcmEngineFamily.LocalStream)
 }
 
 internal class AsrPushPcmEngineFactory(
@@ -254,8 +252,6 @@ internal class AsrPushPcmEngineFactory(
         vendor: AsrVendor
     ): AsrPushPcmEngineConstructorKey = when (vendor) {
         AsrVendor.XAsr -> AsrPushPcmEngineConstructorKey.XAsrStream
-        AsrVendor.DoubaoIme -> AsrPushPcmEngineConstructorKey.DoubaoImeStream
-        AsrVendor.WeType -> AsrPushPcmEngineConstructorKey.WeTypeStream
         else -> error("$vendor has no Push PCM native stream engine")
     }
 
@@ -324,10 +320,6 @@ internal object RealAsrPushPcmEngineConstructorTable : AsrPushPcmEngineConstruct
             createFileAdapter(plan, request)
         AsrPushPcmEngineConstructorKey.XAsrStream ->
             XAsrStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
-        AsrPushPcmEngineConstructorKey.DoubaoImeStream ->
-            DoubaoImeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
-        AsrPushPcmEngineConstructorKey.WeTypeStream ->
-            WeTypeStreamAsrEngine(request.context, request.scope, request.prefs, request.listener, externalPcmMode = true)
     }
 
     private fun createFileRecognizer(

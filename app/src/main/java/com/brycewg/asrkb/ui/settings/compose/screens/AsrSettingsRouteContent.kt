@@ -66,7 +66,7 @@ internal fun AsrSettingsRouteContent(
     val nativeScreenProvider = providerDescriptor?.takeIf {
         it.id == ProviderId.SILICONFLOW_FREE && it.configUi is ProviderConfigUi.NativeScreen
     }
-    val zeroConfigVendor = providerDescriptor?.zeroConfigStreamVendorOrNull()
+    val nativeProviderSettingsScreen = providerDescriptor?.let { nativeProviderSettingsScreenFor(it) }
     var hiddenProviderIds by remember(prefs) { mutableStateOf(prefs.hiddenProviderIds()) }
     DisposableEffect(prefs) {
         val unsubscribe = prefs.observeHiddenAsrProviders {
@@ -179,27 +179,13 @@ internal fun AsrSettingsRouteContent(
                         }
                     }
 
-                    zeroConfigVendor != null -> {
-                        AsrSection(
+                    providerDescriptor != null && nativeProviderSettingsScreen != null -> {
+                        NativeProviderSettingsSection(
                             uiMode = uiMode,
-                            titleRes = R.string.label_asr_vendor
-                        ) {
-                            AsrValuePreference(
-                                titleRes = R.string.label_asr_vendor,
-                                value = providerDescriptor.displayName.resolveLocalizedText(),
-                                uiMode = uiMode,
-                                highlightId = "asr_vendor",
-                                index = 0,
-                                count = 3,
-                                onClick = showPrimaryProviderPicker
-                            )
-                            ZeroConfigStreamVendorConfig(
-                                uiMode = uiMode,
-                                vendor = zeroConfigVendor,
-                                primaryIndexOffset = 1,
-                                primaryGroupCount = 3
-                            )
-                        }
+                            descriptor = providerDescriptor,
+                            screen = nativeProviderSettingsScreen,
+                            onPickProvider = showPrimaryProviderPicker
+                        )
                     }
 
                     else -> {

@@ -225,6 +225,7 @@ internal object AsrProviderRegistry {
             }
         }
         add(NativeProvider.siliconFlowFree())
+        addAll(ZeroConfigImeProviders.all)
     }
 }
 

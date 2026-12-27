@@ -264,17 +264,18 @@ private fun providerChoiceCandidates(
             }
             ProviderSource.NATIVE_BUILTIN,
             ProviderSource.LEGACY_ONLINE -> {
-                val vendor = LegacyVendorIdMapper.legacyVendorFor(descriptor.id) ?: return@forEach
-                val configured = if (descriptor.id == ProviderId.SILICONFLOW_FREE) {
-                    isAsrProviderConfigured(context, descriptor.id)
-                } else {
-                    isAsrVendorConfigured(context, prefs, vendor)
+                val vendor = LegacyVendorIdMapper.legacyVendorFor(descriptor.id)
+                if (vendor == null && !target.supportsJs(descriptor)) return@forEach
+                val configured = when {
+                    descriptor.id == ProviderId.SILICONFLOW_FREE ||
+                        vendor == null -> isAsrProviderConfigured(context, descriptor.id)
+                    else -> isAsrVendorConfigured(context, prefs, vendor)
                 }
                 add(
                     ProviderChoiceCandidate(
                         providerId = descriptor.id,
                         title = descriptor.displayName.resolveLocalizedText(context)
-                            .ifBlank { AsrVendorUi.name(context, vendor) },
+                            .ifBlank { AsrVendorUi.providerName(context, descriptor) },
                         icon = descriptor.icon,
                         isLocal = descriptor.isLocalSherpaProvider,
                         tags = AsrVendorUi.tags(descriptor).toChoiceTags(context),

@@ -21,9 +21,11 @@ import com.brycewg.asrkb.asr.GeminiAsrMode
 import com.brycewg.asrkb.asr.GeminiTranscribeModelCatalog
 import com.brycewg.asrkb.asr.LlmReasoningThreshold
 import com.brycewg.asrkb.asr.LlmVendor
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
 import com.brycewg.asrkb.asr.provider.LegacyVendorIdMapper
 import com.brycewg.asrkb.asr.provider.ProviderConfigStore
 import com.brycewg.asrkb.asr.provider.ProviderId
+import com.brycewg.asrkb.asr.provider.ProviderSource
 import com.brycewg.asrkb.clipboard.ClipboardSyncReceiveMode
 import com.brycewg.asrkb.imebridge.ImeBridgeRuntimeShutdown
 import java.security.SecureRandom
@@ -1469,16 +1471,17 @@ class Prefs(context: Context) {
 
     // 主 ASR 供应商 ProviderId：显式新键优先，其次旧 asr_vendor；合法未安装 ID 原样保留，损坏 ID 视同缺失。
     internal var primaryProviderId: ProviderId
-        get() = parseProviderIdOrNull(sp.getString(KEY_PRIMARY_PROVIDER_ID, null))
+        get() = canonicalProviderId(sp.getString(KEY_PRIMARY_PROVIDER_ID, null))
             ?: mapLegacyVendorIdToProviderId(
                 raw = sp.getString(KEY_ASR_VENDOR, null),
                 freeEnabled = sfFreeAsrEnabled
             )
             ?: defaultPrimaryProviderId(sfFreeAsrEnabled)
         set(value) {
+            val providerId = canonicalProviderId(value.value) ?: value
             sp.edit {
-                putString(KEY_PRIMARY_PROVIDER_ID, value.value)
-                syncLegacySelectionForProviderId(value, isPrimary = true)
+                putString(KEY_PRIMARY_PROVIDER_ID, providerId.value)
+                syncLegacySelectionForProviderId(providerId, isPrimary = true)
             }
         }
 
@@ -1506,25 +1509,32 @@ class Prefs(context: Context) {
 
     // 备用 ASR 供应商 ProviderId：显式新键优先，其次旧 backup_asr_vendor；均缺失时才动态跟随主选择。
     internal var backupProviderId: ProviderId
-        get() = parseProviderIdOrNull(sp.getString(KEY_BACKUP_PROVIDER_ID, null))
+        get() = canonicalProviderId(sp.getString(KEY_BACKUP_PROVIDER_ID, null))
             ?: mapLegacyVendorIdToProviderId(
                 raw = sp.getString(KEY_BACKUP_ASR_VENDOR, null),
                 freeEnabled = sfFreeAsrEnabled
             )
             ?: primaryProviderId
         set(value) {
+            val providerId = canonicalProviderId(value.value) ?: value
             sp.edit {
-                putString(KEY_BACKUP_PROVIDER_ID, value.value)
-                syncLegacySelectionForProviderId(value, isPrimary = false)
+                putString(KEY_BACKUP_PROVIDER_ID, providerId.value)
+                syncLegacySelectionForProviderId(providerId, isPrimary = false)
             }
         }
 
+    private fun canonicalProviderId(raw: String?): ProviderId? {
+        val parsed = parseProviderIdOrNull(raw) ?: return null
+        return AsrProviderRegistry.providerIdForLegacyId(parsed.value) ?: parsed
+    }
+
     private fun mapLegacyVendorIdToProviderId(raw: String?, freeEnabled: Boolean): ProviderId? {
         val normalized = LegacyVendorIdMapper.normalize(raw) ?: return null
-        LegacyVendorIdMapper.findProviderId(normalized)?.let { mapped ->
-            return applySiliconFlowProviderMode(mapped, freeEnabled)
-        }
-        return parseProviderIdOrNull(normalized)
+        val mapped = AsrProviderRegistry.providerIdForLegacyId(normalized)
+            ?: LegacyVendorIdMapper.findProviderId(normalized)
+            ?: parseProviderIdOrNull(normalized)
+            ?: return null
+        return applySiliconFlowProviderMode(mapped, freeEnabled)
     }
 
     private fun defaultPrimaryProviderId(freeEnabled: Boolean): ProviderId = applySiliconFlowProviderMode(ProviderId.SILICONFLOW, freeEnabled)
@@ -1549,7 +1559,14 @@ class Prefs(context: Context) {
                 putString(legacyKey, AsrVendor.SiliconFlow.id)
                 if (isPrimary) putBoolean(KEY_SF_FREE_ASR_ENABLED, false)
             }
-            else -> LegacyVendorIdMapper.legacyVendorFor(providerId)?.let { putString(legacyKey, it.id) }
+            else -> {
+                val legacyVendor = LegacyVendorIdMapper.legacyVendorFor(providerId)
+                if (legacyVendor != null) {
+                    putString(legacyKey, legacyVendor.id)
+                } else if (AsrProviderRegistry.descriptorFor(providerId)?.source == ProviderSource.NATIVE_BUILTIN) {
+                    putString(legacyKey, providerId.value)
+                }
+            }
         }
     }
 
