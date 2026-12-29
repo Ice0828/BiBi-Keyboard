@@ -106,14 +106,17 @@ internal object PromptSelector {
                 inputContext?.takeIf { it.hasText() }?.let { context ->
                     put(
                         "inputContext",
-                        JSONObject()
-                            .put("beforeCursor", context.beforeCursor)
-                            .put("afterCursor", context.afterCursor)
-                            .apply {
-                                if (context.selectedText.isNotBlank()) {
-                                    put("selectedText", context.selectedText)
-                                }
+                        JSONObject().apply {
+                            if (context.beforeCursor.isNotBlank()) {
+                                put("beforeCursor", context.beforeCursor)
                             }
+                            if (context.afterCursor.isNotBlank()) {
+                                put("afterCursor", context.afterCursor)
+                            }
+                            if (context.selectedText.isNotBlank()) {
+                                put("selectedText", context.selectedText)
+                            }
+                        }
                     )
                 }
             }
@@ -221,6 +224,23 @@ internal object PromptSelector {
                         elapsedMs = result.elapsedMs
                     ),
                     candidate = null
+                )
+            }
+            val minConfidence = prefs.jevConfidenceThreshold.toDouble()
+            if (minConfidence > 0.0 &&
+                result.matchProbability != null &&
+                result.matchProbability < minConfidence
+            ) {
+                return PromptSelectionOutcome(
+                    status = PromptSelectionStatus.failure(
+                        reason = PromptSelectionFailReason.LOW_CONFIDENCE,
+                        requestSent = result.requestSent,
+                        vendorId = result.vendorId,
+                        model = result.model,
+                        elapsedMs = result.elapsedMs
+                    ),
+                    candidate = null,
+                    matchProbability = result.matchProbability
                 )
             }
             val status = if (matched.skipsPolish) {

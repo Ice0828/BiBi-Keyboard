@@ -261,14 +261,6 @@ object SettingsSearchIndex {
             "导航栏"
         )
         item(
-            R.string.settings_predictive_back,
-            R.string.section_ui_features,
-            "predictive",
-            "back",
-            "预测",
-            "返回"
-        )
-        item(
             R.string.settings_swipe_back,
             R.string.section_ui_features,
             "swipe",
@@ -569,6 +561,16 @@ object SettingsSearchIndex {
             R.string.section_prompt_selection_model,
             "selector model",
             "选择模型"
+        )
+        add(
+            DeclarativeEntry(
+                titleRes = R.string.label_prompt_selection_jev_threshold,
+                screenTitleRes = screen,
+                route = route,
+                sectionTitleRes = R.string.section_prompt_selection_model,
+                keywords = listOf("threshold", "confidence", "jev", "阈值", "置信度", "决策模型"),
+                targetEntryId = "prompt_selection_jev_threshold"
+            )
         )
     }
 

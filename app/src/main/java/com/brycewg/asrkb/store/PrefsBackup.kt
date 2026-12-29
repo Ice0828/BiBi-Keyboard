@@ -100,7 +100,6 @@ internal object PrefsBackup {
         o.put(KEY_SETTINGS_THEME_MODE, settingsThemeMode)
         o.put(KEY_SETTINGS_TOP_BAR_BLUR_MODE, settingsTopBarBlurMode.id)
         o.put(KEY_SETTINGS_FLOATING_BOTTOM_BAR_ENABLED, settingsFloatingBottomBarEnabled)
-        o.put(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, settingsPredictiveBackEnabled)
         o.put(KEY_SETTINGS_SWIPE_BACK_ENABLED, settingsSwipeBackEnabled)
         o.put(KEY_SETTINGS_PAGE_SCALE, settingsPageScale.toDouble())
         o.put(KEY_APP_ICON_COLOR, appIconColor)
@@ -240,6 +239,7 @@ internal object PrefsBackup {
         o.put(KEY_LLM_REQUEST_MODES, llmRequestModesJson)
         o.put(KEY_JEV_TYPESAFE_API_KEY, jevTypesafeApiKey)
         o.put(KEY_JEV_PROVIDER, jevClassifierProvider.id)
+        o.put(KEY_JEV_CONFIDENCE_THRESHOLD, jevConfidenceThreshold.toDouble())
         o.put(KEY_JEV_GEMINI_API_KEY, jevGeminiApiKey)
         o.put(KEY_JEV_GEMINI_MODEL, jevGeminiModel)
         o.put(KEY_JEV_LIQUID_API_KEY, jevLiquidApiKey)
@@ -401,7 +401,7 @@ internal object PrefsBackup {
         o.put(KEY_TOTAL_ASR_CHARS, totalAsrChars)
         // 使用统计（聚合）与首次使用日期
         try {
-            o.put(KEY_USAGE_STATS_JSON, getPrefString(KEY_USAGE_STATS_JSON, ""))
+            o.put(KEY_USAGE_STATS_JSON, UsageStatsStore.exportRawJson(this))
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to export usage stats", t)
         }
@@ -518,7 +518,6 @@ internal object PrefsBackup {
         optString(KEY_SETTINGS_THEME_MODE)?.let { settingsThemeMode = it }
         Prefs.TopBarBlurMode.fromId(optString(KEY_SETTINGS_TOP_BAR_BLUR_MODE))?.let { settingsTopBarBlurMode = it }
         optBool(KEY_SETTINGS_FLOATING_BOTTOM_BAR_ENABLED)?.let { settingsFloatingBottomBarEnabled = it }
-        optBool(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED)?.let { settingsPredictiveBackEnabled = it }
         optBool(KEY_SETTINGS_SWIPE_BACK_ENABLED)?.let { settingsSwipeBackEnabled = it }
         optFloat(KEY_SETTINGS_PAGE_SCALE)?.takeIf(Float::isFinite)?.let { settingsPageScale = it }
         optString(KEY_APP_ICON_COLOR)?.let { appIconColor = it }
@@ -717,6 +716,9 @@ internal object PrefsBackup {
         optString(KEY_JEV_PROVIDER)?.let { providerId ->
             JevClassifierProvider.fromId(providerId)?.let { jevClassifierProvider = it }
         }
+        o.optDouble(KEY_JEV_CONFIDENCE_THRESHOLD, Double.NaN)
+            .takeIf { it.isFinite() }
+            ?.let { jevConfidenceThreshold = it.toFloat() }
         optString(KEY_JEV_GEMINI_API_KEY)?.let { jevGeminiApiKey = it }
         optString(KEY_JEV_GEMINI_MODEL)?.let { jevGeminiModel = it }
         optString(KEY_JEV_LIQUID_API_KEY)?.let { jevLiquidApiKey = it }
@@ -881,7 +883,7 @@ internal object PrefsBackup {
             if (v >= 0L) totalAsrChars = v
         }
         // 使用统计（可选）
-        optString(KEY_USAGE_STATS_JSON)?.let { setPrefString(KEY_USAGE_STATS_JSON, it) }
+        optString(KEY_USAGE_STATS_JSON)?.let { UsageStatsStore.importRawJson(this, it) }
         // 历史记录纳入恢复范围
         importedHistory?.let { AsrHistoryStore(appContext).replaceAllFromJson(it) }
         optString(KEY_FIRST_USE_DATE)?.let { firstUseDate = it }

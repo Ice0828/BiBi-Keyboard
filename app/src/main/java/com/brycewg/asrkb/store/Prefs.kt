@@ -690,18 +690,13 @@ class Prefs(context: Context) {
         return { sp.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    // 预测性返回手势：关闭时使用普通返回，并在启动时同步系统 ApplicationInfo 开关
-    var settingsPredictiveBackEnabled: Boolean
-        get() = sp.getBoolean(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, true)
-        set(value) = sp.edit { putBoolean(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, value) }
-
     // 设置页子页面横移返回手势
     var settingsSwipeBackEnabled: Boolean
         get() = sp.getBoolean(KEY_SETTINGS_SWIPE_BACK_ENABLED, true)
         set(value) = sp.edit { putBoolean(KEY_SETTINGS_SWIPE_BACK_ENABLED, value) }
 
     internal fun observeSettingsBackGestures(onChange: () -> Unit): () -> Unit = observeSettingsPreferences(
-        setOf(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, KEY_SETTINGS_SWIPE_BACK_ENABLED),
+        setOf(KEY_SETTINGS_SWIPE_BACK_ENABLED),
         onChange
     )
 
@@ -1238,6 +1233,14 @@ class Prefs(context: Context) {
         get() = JevClassifierProvider.fromId(sp.getString(KEY_JEV_PROVIDER, "").orEmpty())
             ?: JevClassifierProvider.TYPESAFE
         set(value) = sp.edit { putString(KEY_JEV_PROVIDER, value.id) }
+
+    var jevConfidenceThreshold: Float
+        get() = normalizeJevConfidenceThreshold(
+            sp.getFloat(KEY_JEV_CONFIDENCE_THRESHOLD, DEFAULT_JEV_CONFIDENCE_THRESHOLD)
+        )
+        set(value) = sp.edit {
+            putFloat(KEY_JEV_CONFIDENCE_THRESHOLD, normalizeJevConfidenceThreshold(value))
+        }
 
     var jevGeminiApiKey: String by stringPref(KEY_JEV_GEMINI_API_KEY)
 
@@ -2053,6 +2056,10 @@ class Prefs(context: Context) {
     // 首次使用日期（yyyyMMdd）。若为空将在首次读取 UsageStats 时写入今天。
     var firstUseDate: String by stringPref(KEY_FIRST_USE_DATE, "")
 
+    var dismissedAnnualReportYear: Int
+        get() = sp.getInt(KEY_DISMISSED_ANNUAL_REPORT_YEAR, 0)
+        set(value) = sp.edit().putInt(KEY_DISMISSED_ANNUAL_REPORT_YEAR, value).apply()
+
     fun getUsageStats(): UsageStats = UsageStatsStore.getUsageStats(this, json)
 
     fun resetUsageStats() = UsageStatsStore.resetUsageStats(this)
@@ -2062,16 +2069,40 @@ class Prefs(context: Context) {
         vendor: AsrVendor,
         audioMs: Long,
         chars: Int,
-        procMs: Long = 0L
-    ) = UsageStatsStore.recordUsageCommit(this, json, source, vendor, audioMs, chars, procMs)
+        procMs: Long = 0L,
+        timestamp: Long = System.currentTimeMillis(),
+        aiProcessed: Boolean = false
+    ) = UsageStatsStore.recordUsageCommit(
+        this,
+        json,
+        source,
+        vendor,
+        audioMs,
+        chars,
+        procMs,
+        timestamp,
+        aiProcessed
+    )
 
     internal fun recordUsageCommit(
         source: String,
         vendorId: String,
         audioMs: Long,
         chars: Int,
-        procMs: Long = 0L
-    ) = UsageStatsStore.recordUsageCommit(this, json, source, vendorId, audioMs, chars, procMs)
+        procMs: Long = 0L,
+        timestamp: Long = System.currentTimeMillis(),
+        aiProcessed: Boolean = false
+    ) = UsageStatsStore.recordUsageCommit(
+        this,
+        json,
+        source,
+        vendorId,
+        audioMs,
+        chars,
+        procMs,
+        timestamp,
+        aiProcessed
+    )
 
     fun getDaysSinceFirstUse(): Long = UsageStatsStore.getDaysSinceFirstUse(this)
 
@@ -2263,6 +2294,18 @@ class Prefs(context: Context) {
         const val DEFAULT_REMOTE_ASR_PORT = 16482
         const val REMOTE_ASR_PORT_MIN = 1024
         const val REMOTE_ASR_PORT_MAX = 65535
+
+        const val JEV_CONFIDENCE_THRESHOLD_MIN = 0.0f
+        const val JEV_CONFIDENCE_THRESHOLD_MAX = 1.0f
+        const val JEV_CONFIDENCE_THRESHOLD_STEP = 0.05f
+        const val DEFAULT_JEV_CONFIDENCE_THRESHOLD = 0.5f
+
+        fun normalizeJevConfidenceThreshold(value: Float): Float {
+            if (!value.isFinite()) return DEFAULT_JEV_CONFIDENCE_THRESHOLD
+            val clamped = value.coerceIn(JEV_CONFIDENCE_THRESHOLD_MIN, JEV_CONFIDENCE_THRESHOLD_MAX)
+            return (kotlin.math.round(clamped * 20f) / 20f)
+                .coerceIn(JEV_CONFIDENCE_THRESHOLD_MIN, JEV_CONFIDENCE_THRESHOLD_MAX)
+        }
 
         // 输入/点击触觉反馈等级（兼容旧开关）
         const val HAPTIC_FEEDBACK_LEVEL_OFF = 0

@@ -47,8 +47,8 @@ android {
         applicationId = "com.brycewg.asrkb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 184
-        versionName = "4.7.2"
+        versionCode = 185
+        versionName = "5.0.0-beta.1"
 
         // 默认仅构建 arm64-v8a 以减小包体体积；CI 可通过 -PabiFilters=armeabi-v7a 单独出包。
         ndk {
@@ -205,7 +205,6 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc06")
-    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
     implementation("io.github.dokar3:quickjs-kt-android:1.1.4")
 
     // 远程 ASR 服务端（Ktor CIO + WebSocket）

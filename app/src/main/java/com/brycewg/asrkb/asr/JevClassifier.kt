@@ -171,14 +171,17 @@ internal class JevClassifier(
                 .put("transcript", asrText)
                 .put(
                     "inputContext",
-                    JSONObject()
-                        .put("beforeCursor", context.beforeCursor)
-                        .put("afterCursor", context.afterCursor)
-                        .apply {
-                            if (context.selectedText.isNotBlank()) {
-                                put("selectedText", context.selectedText)
-                            }
+                    JSONObject().apply {
+                        if (context.beforeCursor.isNotBlank()) {
+                            put("beforeCursor", context.beforeCursor)
                         }
+                        if (context.afterCursor.isNotBlank()) {
+                            put("afterCursor", context.afterCursor)
+                        }
+                        if (context.selectedText.isNotBlank()) {
+                            put("selectedText", context.selectedText)
+                        }
+                    }
                 )
                 .toString()
         } ?: asrText
@@ -267,7 +270,10 @@ internal class JevClassifier(
             val probability = answer.optJSONObject("probabilities")
                 ?.takeIf { it.has(choice) }
                 ?.optDouble(choice, Double.NaN)
-                ?.takeUnless { it.isNaN() }
+                ?.takeIf { it.isFinite() && it in 0.0..1.0 }
+                ?: answer.takeIf { it.has("confidence") }
+                    ?.optDouble("confidence", Double.NaN)
+                    ?.takeIf { it.isFinite() && it in 0.0..1.0 }
             choice to probability
         }.getOrNull()
     }

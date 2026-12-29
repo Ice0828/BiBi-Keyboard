@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.toMutableStateList
+import com.brycewg.asrkb.ui.annualreport.AnnualReportScreen
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsRoute
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
 import com.brycewg.asrkb.ui.settings.compose.core.LocalSettingsHighlightTarget
@@ -36,7 +37,6 @@ fun SettingsRootScreen(
     onSetUiMode: (BibiUiMode) -> Unit,
     onSetThemeMode: (String) -> Unit,
     onSetPageScale: (Float) -> Unit,
-    onSetPredictiveBack: (Boolean) -> Unit,
     onSetSwipeBack: (Boolean) -> Unit,
     actions: SettingsActionController
 ) {
@@ -60,10 +60,8 @@ fun SettingsRootScreen(
         val currentRoute = (backStack.lastOrNull() as? SettingsNavKey)?.route
         if (currentRoute != route) backStack += SettingsNavKey(route, backStack.size)
     }
-    val popRoute: () -> Boolean = {
-        val popped = onPopRoute()
-        if (popped) backStack.removeAt(backStack.lastIndex)
-        popped
+    val popRoute: () -> Unit = {
+        if (onPopRoute()) backStack.removeAt(backStack.lastIndex)
     }
     val swipeDismiss = if (uiState.swipeBackEnabled) NavSwipeDirection.LeftToRight else NavSwipeDirection.None
     val content = rememberUpdatedState<@Composable (BibiSettingsRoute) -> Unit> { route ->
@@ -79,7 +77,6 @@ fun SettingsRootScreen(
                 onSetUiMode = onSetUiMode,
                 onSetThemeMode = onSetThemeMode,
                 onSetPageScale = onSetPageScale,
-                onSetPredictiveBack = onSetPredictiveBack,
                 onSetSwipeBack = onSetSwipeBack,
                 actions = actions
             )
@@ -91,7 +88,7 @@ fun SettingsRootScreen(
     }
     SettingsNavDisplay(
         backStack = backStack,
-        onBack = { popRoute() }
+        onBack = popRoute
     ) {
         entry<SettingsNavKey>(swipeDismiss = swipeDismiss) { entry -> content.value(entry.route) }
     }
@@ -105,11 +102,10 @@ private fun SettingsRouteContent(
     onSelectTab: (Int) -> Unit,
     onPushRoute: (BibiSettingsRoute) -> Unit,
     onOpenRoute: (BibiSettingsRoute, String?) -> Unit,
-    onPopRoute: () -> Boolean,
+    onPopRoute: () -> Unit,
     onSetUiMode: (BibiUiMode) -> Unit,
     onSetThemeMode: (String) -> Unit,
     onSetPageScale: (Float) -> Unit,
-    onSetPredictiveBack: (Boolean) -> Unit,
     onSetSwipeBack: (Boolean) -> Unit,
     actions: SettingsActionController
 ) {
@@ -125,66 +121,74 @@ private fun SettingsRouteContent(
 
         BibiSettingsRoute.About -> AboutSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenPro = { onPushRoute(BibiSettingsRoute.Paywall) },
             actions = actions
         )
 
         BibiSettingsRoute.Paywall -> ProPaywallScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.UsageStats -> UsageStatsSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute,
+            onOpenAnnualReport = { year ->
+                onPushRoute(BibiSettingsRoute.AnnualReport(year))
+            }
+        )
+
+        is BibiSettingsRoute.AnnualReport -> AnnualReportScreen(
+            uiMode = uiState.uiMode,
+            yearOverride = route.year,
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.Backup -> BackupSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             actions = actions
         )
 
         BibiSettingsRoute.Input -> InputSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenRemoteAsr = { onPushRoute(BibiSettingsRoute.RemoteAsr) },
             actions = actions
         )
 
         BibiSettingsRoute.RemoteAsr -> RemoteAsrSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenKeepAliveSettings = { onPushRoute(BibiSettingsRoute.Other) }
         )
 
         BibiSettingsRoute.UiSettings -> UiSettingsScreen(
             uiMode = uiState.uiMode,
             themeMode = uiState.themeMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenKeyboardLayout = { onPushRoute(BibiSettingsRoute.KeyboardLayout) },
             onSetUiMode = onSetUiMode,
             onSetThemeMode = onSetThemeMode,
             onSetPageScale = onSetPageScale,
-            onSetPredictiveBack = onSetPredictiveBack,
             onSetSwipeBack = onSetSwipeBack
         )
 
         BibiSettingsRoute.KeyboardLayout -> KeyboardLayoutEditorScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.RecordingTest -> RecordingTestScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenAsrSettings = { onPushRoute(BibiSettingsRoute.Asr) }
         )
 
         BibiSettingsRoute.Floating -> FloatingSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenMenuEditor = { onPushRoute(BibiSettingsRoute.FloatingMenuEditor) },
             onOpenWriteCompatibility = { onPushRoute(BibiSettingsRoute.FloatingWriteCompatibility) },
             actions = actions
@@ -192,53 +196,53 @@ private fun SettingsRouteContent(
 
         BibiSettingsRoute.FloatingWriteCompatibility -> FloatingWriteCompatibilityScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.FloatingMenuEditor -> FloatingMenuEditorScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.Other -> OtherSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             actions = actions
         )
 
         BibiSettingsRoute.Translation -> TranslationSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.Ai -> AiSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenPromptSelection = { onPushRoute(BibiSettingsRoute.PromptSelection) },
             actions = actions
         )
 
         BibiSettingsRoute.PromptSelection -> PromptSelectionSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenPreview = { onPushRoute(BibiSettingsRoute.PromptSelectionPreview) }
         )
 
         BibiSettingsRoute.PromptSelectionPreview -> PromptSelectionPreviewScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.Asr -> AsrSettingsScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenProviderManager = { onPushRoute(BibiSettingsRoute.AsrProviderManager) },
             actions = actions
         )
 
         BibiSettingsRoute.AsrProviderManager -> AsrProviderManagerScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenPluginMarket = { onPushRoute(BibiSettingsRoute.AsrPluginMarket) },
             onOpenPluginEditor = { mode, sourceProviderId ->
                 onPushRoute(
@@ -256,17 +260,17 @@ private fun SettingsRouteContent(
             mode = route.mode,
             sourceProviderId = route.sourceProviderId,
             requestId = route.requestId,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.AsrPluginMarket -> AsrPluginMarketScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
 
         BibiSettingsRoute.Search -> SettingsSearchScreen(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenEntry = { entry ->
                 actions.applySearchEntry(entry)
                 entry.composeRoute?.let { route -> onOpenRoute(route, entry.targetEntryId) }
@@ -275,13 +279,13 @@ private fun SettingsRouteContent(
 
         BibiSettingsRoute.History -> SettingsHistoryRoute(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() },
+            onBack = onPopRoute,
             onOpenApiLog = { onPushRoute(BibiSettingsRoute.ApiLog) }
         )
 
         BibiSettingsRoute.ApiLog -> SettingsApiLogRoute(
             uiMode = uiState.uiMode,
-            onBack = { onPopRoute() }
+            onBack = onPopRoute
         )
     }
 }
